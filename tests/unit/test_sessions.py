@@ -84,3 +84,20 @@ def test_claims_are_per_session():
 
 def test_releasing_what_was_never_claimed_is_harmless():
     SessionTracker().release("never-claimed")
+
+
+def test_a_checkpoint_rewriting_the_session_context_is_the_same_session():
+    # VS Code lists its checkpoints in the system prompt once it has made some,
+    # changing messages[0] mid-conversation. That is not a new session - and
+    # naming a new one upstream throws away MTPLX's cache for this one.
+    tail = ("files/ persists across checkpoints for artifacts that shouldn't "
+            "be committed (e.g., architecture diagrams, task breakdowns, user "
+            "preferences).\n</session_context>")
+    head = "preamble\n\n<session_context>\nSession folder: c:/s/1\n\nContents:\n"
+    opening = head + "- files/: Persistent storage for session artifacts\n\n" + tail
+    later = (head + "- checkpoints/: 1 prior checkpoints (index.md has full list)\n"
+             "- files/: 3 persistent files\n\nCheckpoints (read those relevant "
+             "to your current task):\n  001-a.md - A\n\n" + tail)
+    t = SessionTracker()
+    first = t.identify(convo(10, opening))
+    assert t.identify(convo(12, later)) == first

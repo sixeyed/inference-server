@@ -36,6 +36,15 @@ Feature: The engine's event log
     Then the config page reports drift for "vscode" naming "read_file"
     And the log reports "read_file" as no longer offered
 
+  Scenario: a tool left out of a new chat's opening request is not drift
+    VS Code offers task_complete from a chat's second request on, never on
+    its first, so every new chat used to light the indicator.
+    Given VS Code is configured to use the "vscode-core.txt" tool set
+    When VS Code sends a request offering its tools
+    And a client release renames "read_file"
+    And VS Code opens a new chat offering its tools
+    Then the config page reports no drift
+
   Scenario: drift that appears mid-session is not swallowed
     Given VS Code is configured to use the "vscode-core.txt" tool set
     When VS Code sends a request offering its tools

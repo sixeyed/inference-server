@@ -225,6 +225,20 @@
   <div id="panel-config" class="hidden">
     <section class="mb-6">
       <h2 class="mb-1 text-sm font-semibold uppercase tracking-wide
+                 text-slate-500 dark:text-slate-400">Reasoning</h2>
+      <p class="mb-4 max-w-3xl text-sm leading-relaxed
+                text-slate-600 dark:text-slate-400">
+        <b>Auto</b> leaves it to the model &mdash; qwen3.8 reasons only once a
+        tool call repeats back to back. <b>On</b> and <b>Off</b> override that
+        for every request. For a loop auto misses: stop the session, switch
+        reasoning on, resume it, and switch back to auto once it is moving.
+        Takes effect on the next request.
+      </p>
+      <div id="reasoning-switch" class="flex flex-wrap items-center gap-3"></div>
+    </section>
+
+    <section class="mb-6">
+      <h2 class="mb-1 text-sm font-semibold uppercase tracking-wide
                  text-slate-500 dark:text-slate-400">Request parameters</h2>
       <p class="mb-4 max-w-3xl text-sm leading-relaxed
                 text-slate-600 dark:text-slate-400">

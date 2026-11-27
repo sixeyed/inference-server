@@ -522,6 +522,7 @@ const EVENT_STYLES = {
   prompt: "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-300",
   strip:  "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
   load:   "bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-300",
+  reasoning: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300",
 };
 
 async function loadEvents() {
@@ -670,6 +671,29 @@ function renderPromptConfig(data) {
     }).then(loadSettings)));
 }
 
+// Three buttons rather than a select: mid-incident, the current state should
+// be readable at a glance and one click from changing.
+function renderReasoningSwitch(data) {
+  const mode = data.reasoning || "auto";
+  const button = (value, label) => `
+    <button data-reasoning="${value}"
+            class="rounded-md border px-3 py-1 text-sm ${value === mode
+              ? (value === "auto"
+                  ? "border-sky-400 bg-sky-600 text-white"
+                  : "border-amber-300 bg-amber-100 text-amber-800 font-semibold dark:border-amber-800 dark:bg-amber-900/40 dark:text-amber-300")
+              : "border-slate-300 dark:border-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"}"
+            >${label}</button>`;
+  $("reasoning-switch").innerHTML =
+    `<div class="flex gap-1">${button("auto", "Auto")}${button("on", "On")}${button("off", "Off")}</div>` +
+    (data.reasoning_on_demand ? "" :
+      `<span class="text-xs text-slate-500 dark:text-slate-400">
+         The loaded model does not take this switch &mdash; it applies to models
+         with reasoning on demand (qwen3.8).</span>`);
+  document.querySelectorAll("[data-reasoning]").forEach((el) =>
+    el.addEventListener("click", () =>
+      post("/api/settings", { reasoning: el.dataset.reasoning }).then(loadSettings)));
+}
+
 async function loadSettings() {
   const data = await get("/api/settings");
   $("settings-path").textContent = "stored in " + data.path;
@@ -685,6 +709,7 @@ async function loadSettings() {
       </span>
     </label>`).join("");
 
+  renderReasoningSwitch(data);
   renderPromptConfig(data);
 
   document.querySelectorAll("[data-param]").forEach((box) => {
@@ -912,6 +937,9 @@ async function showTurn(id) {
 
   const notes = [];
   if (tr.stripped_params) notes.push(`stripped ${tr.stripped_params.join(", ")}`);
+  const rd = tr.reasoning_decision;
+  if (rd) notes.push(`reasoning ${rd.reasoning}${
+    rd.override ? " (switch)" : rd.repeats ? ` (${rd.repeats} repeats)` : ""}`);
   if (tr.rewrote_model) notes.push(`model rewritten to ${tr.rewrote_model[1]}`);
   if (tr.repaired_tool_args) notes.push(`repaired ${tr.repaired_tool_args.join(", ")} arguments`);
 

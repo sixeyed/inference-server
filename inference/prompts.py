@@ -159,3 +159,57 @@ def rewrite(system: str, sections: dict[str, str],
         changed.append(PREAMBLE)
 
     return out, sorted(changed)
+
+
+# ---------------------------------------------------------------------------
+# VS Code's <session_context>, held at its opening form.
+#
+# VS Code's agent (November 2026) ends its system prompt with a block naming
+# the chat's session folder. Once the conversation has been checkpointed, it
+# rewrites that block mid-conversation to list the checkpoints and the files
+# the agent has saved - in the *system prompt*, which is the front of
+# everything MTPLX has cached. One rewrite (trace-20261124-111717 seq 135) put
+# a 64k-token turn back through prefill from token 2,048: 310 seconds before
+# the first token, for a conversation whose messages had not changed at all.
+#
+# MTPLX can't just recompute from where the text differs: Qwen3.8's linear
+# attention layers carry recurrent state that only exists at the checkpoints
+# MTPLX saved, so a prefix that breaks mid-prompt restores from the nearest one
+# before the break, which for a system prompt is usually the first.
+#
+# So the block goes back to the form VS Code opened the chat with. The lists
+# are an index the agent can rebuild by reading the folder - index.md lists the
+# checkpoints - and the rest of the conversation is still in the request.
+# Anything that doesn't match the known shapes passes through untouched: a
+# client release that reshapes the block costs the cache, never the content.
+# ---------------------------------------------------------------------------
+_SESSION_CONTEXT = re.compile(
+    r"<session_context>\n(Session folder: [^\n]*)\n\nContents:\n(.*?)\n\n"
+    r"(files/ persists across checkpoints[^\n]*)\n</session_context>",
+    re.S)
+_OPENING_CONTENTS = "- files/: Persistent storage for session artifacts"
+
+
+def stable_session_context(system) -> tuple[object, dict | None]:
+    """(system prompt with <session_context> in its opening form, what went).
+
+    The second value is None when nothing changed, else the number of
+    checkpoints and files the dropped lists named.
+    """
+    if not isinstance(system, str) or "<session_context>" not in system:
+        return system, None
+    match = _SESSION_CONTEXT.search(system)
+    if not match or match.group(2) == _OPENING_CONTENTS:
+        return system, None
+    body = match.group(2)
+    if not body.startswith("- "):
+        return system, None
+
+    def count(name: str) -> int:
+        found = re.search(rf"^- {name}/: (\d+)", body, re.M)
+        return int(found.group(1)) if found else 0
+
+    opening = (f"<session_context>\n{match.group(1)}\n\nContents:\n"
+               f"{_OPENING_CONTENTS}\n\n{match.group(3)}\n</session_context>")
+    return (system[:match.start()] + opening + system[match.end():],
+            {"checkpoints": count("checkpoints"), "files": count("files")})

@@ -618,9 +618,8 @@ class UsageDB:
         """Per client, tools its set asks for that it has *stopped* offering.
 
         Narrower than `unknown` on purpose. A set may name a tool the client
-        has simply never sent - a typo, or `task_complete`, which only some VS
-        Code configurations offer - and that is not drift, it is an entry that
-        has never applied. Reporting it would light the indicator permanently,
+        has simply never sent - a typo, say - and that is not drift, it is an
+        entry that has never applied. Reporting it would light the indicator permanently,
         which is the same as not having one.
 
         So a name counts only if some earlier event saw the client offering it.
@@ -631,7 +630,9 @@ class UsageDB:
 
         Only the latest event per client decides. Fixing a set has to clear the
         indicator, or the Config tab reads as broken after you have dealt with
-        it.
+        it. A chat's opening request never decides: VS Code leaves
+        `task_complete` out of it and offers it from the second request on, so
+        every new chat would otherwise light the indicator.
         """
         latest: dict = {}
         seen: dict = {}
@@ -639,7 +640,7 @@ class UsageDB:
             if row["kind"] != "tools":
                 continue
             client = row["client"]
-            if client not in latest:
+            if client not in latest and not row["detail"].get("opening"):
                 latest[client] = row["detail"]
             seen.setdefault(client, set()).update(
                 row["detail"].get("matched") or [])

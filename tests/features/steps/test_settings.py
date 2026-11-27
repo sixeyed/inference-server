@@ -47,10 +47,13 @@ def upstream_temperature(live, value):
     assert live.launcher.server.requests[-1].get("temperature") == value
 
 
-@then("the upstream received no temperature")
-def upstream_no_temperature(live):
+@then("the upstream did not receive the client's temperature")
+def upstream_no_client_temperature(live):
+    # The engine may fill in its own (qwen3.8's reasoning on demand sends the
+    # instruct sampling on a quiet turn) - what matters is the client's 0.1
+    # is gone.
     sent = live.launcher.server.requests[-1]
-    assert "temperature" not in sent, sent
+    assert sent.get("temperature") != 0.1, sent
 
 
 @then(parsers.parse('the trace records that "{key}" was stripped'))
@@ -63,7 +66,7 @@ def trace_records_strip(live, key):
 def trace_keeps_original(live):
     record = live.last_trace()
     assert record["request_original"]["temperature"] == 0.1
-    assert "temperature" not in record["request"], "the forwarded body kept it"
+    assert record["request"].get("temperature") != 0.1, "the forwarded body kept it"
 
 
 @then(parsers.parse('"{key}" is still stripped'))

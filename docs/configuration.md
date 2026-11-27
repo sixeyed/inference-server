@@ -146,6 +146,38 @@ replaces; see `inference/prompts/README.md`. The trace records `rewrote_prompt`
 client's original message in `request_original`, so a trace never claims the
 model saw something it didn't.
 
+### VS Code's session context
+
+One rewrite is not configured and happens for every client. VS Code's agent
+ends its system prompt with a `<session_context>` block naming the chat's
+session folder. Once the chat has checkpoints, VS Code rewrites that block in
+place to list them, and the files the agent has saved:
+
+```
+Contents:
+- checkpoints/: 2 prior checkpoints (index.md has full list)
+- files/: 11 persistent files
+
+Checkpoints (read those relevant to your current task):
+  002-session-c5a89ca8.md - Session c5a89ca8
+  ...
+```
+
+The system prompt is the front of everything MTPLX has cached, so that one
+change put a 64k-token conversation back through prefill from token 2,048: 310
+seconds to the first token, though none of the messages had changed. Qwen3.8's
+linear-attention layers can only resume from the checkpoints MTPLX saved, and
+when a prompt changes this near the start, the nearest one is the first. The
+engine also names the session upstream from a hash of that first message, so
+the change looked like a new session as well.
+
+The engine sends the block in the form the chat opened with: the session
+folder, and the line saying what `files/` is for. The agent can still list the
+folder, and `checkpoints/index.md` lists the checkpoints. A block in any other
+shape is forwarded unchanged. The trace records `session_context` (how many
+checkpoints and files the dropped lists named), the client's version stays in
+`request_original`, and the Events log notes each new count.
+
 ## Filtering the tool list
 
 The prompt is the smaller half of what a client sends. VS Code also offers its
@@ -196,6 +228,22 @@ separate, opt-in, per-client mechanism. Sets are read per request, so editing
 one takes effect on the next turn. The trace records `filtered_tools` (the file,
 what was kept, what was dropped, and any name the client no longer offers) and
 keeps the full array in `request_original`.
+
+**VS Code's November update replaced the agent's tool surface.** Commands go
+through `powershell`, files through `view`/`edit`/`create`, and it offers 81
+tools — ~99,300 characters of definitions, ~24k tokens — none named as in
+`vscode-core.txt`. That set then matches nothing, and the typo rule above sends
+all 81 through. `inference/toolsets/vscode-agent.txt` is the same working set
+under the new names, plus `skill` and `read_resource`: 14 tools, ~15,400
+characters on a real captured turn. Both agents report as `vscode`, so point
+the client at the set for the agent you run. The old agent, sent to the new
+set, matches nothing and keeps all its tools — unfiltered, but still working.
+
+Changing the set changes the prompt's prefix, so the first request after a
+change is processed cold. After that it is cached again — and new chats reuse
+it too: the tool definitions come before the system prompt in the rendered
+prompt, so everything up to VS Code's per-chat session folder (near the end) is
+shared, and MTPLX keeps it on disk across restarts.
 
 ## Breaking a stuck tool-call loop
 
@@ -250,6 +298,34 @@ The trace records `collapsed_loops` and keeps the full history in
 undeduped, unlike the other events, because each one is the engine changing a
 live conversation.
 
+## Switching reasoning by hand
+
+qwen3.8 reasons on demand (see [backends](backends.md#thinking--reasoning)):
+off, until the conversation ends on the same tool call twice in a row. Some
+loops never do that. The first one seen live was a cycle: the agent added
+debug lines to a script, ran it, took them out, ran it again - 29 laps in 50
+minutes, every call different from the one before.
+
+The **Reasoning** switch at the top of the Config page overrides the automatic
+check:
+
+| | |
+|---|---|
+| **Auto** | the default - the model's own choice, on demand for qwen3.8 |
+| **On** | every request reasons |
+| **Off** | no request reasons, repeats included |
+
+For a loop: stop the session, switch reasoning **On**, resume it, and switch
+back to **Auto** once it is moving - reasoning on every turn costs roughly four
+times the output tokens. Takes effect on the next request and is remembered
+across restarts, so do not forget it is on. Each flip is logged as a
+`reasoning` event, and a turn's trace notes `reasoning on (switch)`.
+
+It applies to models with reasoning on demand only - MTPLX cannot turn
+reasoning on per request when the server runs it off. A client that sends its
+own `enable_thinking` or `reasoning_effort` is still left alone. Also settable
+with `POST /api/settings {"reasoning": "on"}`.
+
 ## The Logs page
 
 The engine changes things on the way past — it strips parameters, rewrites
@@ -277,6 +353,12 @@ because every other name still matches. That is what a rename in a client
 release looks like from here — and VS Code really does rename tools, having
 moved the whole Pylance family from `mcp_pylance_mcp_s_*` to
 `mcp_provides_tool_*` between 20 and 26 August in the captures here.
+
+Drift is only judged mid-chat, on a request with an assistant turn in it. A
+chat's opening request legitimately offers fewer tools: VS Code leaves
+`task_complete` out of the first request and offers it from the second on.
+Before that was accounted for, every new chat flagged `task_complete` as
+drift, so it looked like it had gone from VS Code when it hadn't.
 
 The Config tab shows the same thing against the client it affects, next to the
 tool set that asks for it. The engine can't detect drift for a tool it has

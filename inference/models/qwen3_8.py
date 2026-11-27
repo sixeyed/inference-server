@@ -12,21 +12,23 @@ third-party MTP-converted GGUF *and* a llama.cpp new enough to know
 `--spec-type draft-mtp`, and the plain path was simply too slow.
 
 Engine:  mtplx serve (MLX)
-Weights: https://huggingface.co/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed
+Weights: https://huggingface.co/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality (M4 Max)
+         https://huggingface.co/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed (elsewhere)
 Project: https://github.com/youssofal/MTPLX  (Apache-2.0)
 Install: brew install youssofal/mtplx/mtplx
 
 Two caveats worth keeping in view when reading numbers off this model:
 
 Speed - the vendor's 58.7 tok/s coding figure is an M5 Max with fans verified
-at max. This rig's M4 Max has no M5 TensorOps path (`mtplx hardware` reports
+at max. An M4 Max has no M5 TensorOps path (`mtplx hardware` reports
 `M5 TensorOps eligible: false`), so expect less. Measure it, don't assume it.
 
-Quality - the llama.cpp setup ran UD-Q8_K_XL on the M4 Max, which is
-near-lossless. Optimized Speed is a dynamic 4-bit build: KL 0.0220 to the bf16
-original on the vendor's coding battery. That divergence is from the *quant*,
-not from the speculation, which is exact. If a comparison needs the old quality
-bar back, set VARIANT = "quality" - 30.4GB fits the M4 Max with room to spare.
+Quality - the default is the 8-bit Optimized Quality build with low
+reasoning, not the 4-bit Speed build it started on. Replaying the request where
+a VS Code session began looping (a helm template run 40 times): Speed with reasoning off repeated the call 6/6 once four copies were in
+context; Quality with low reasoning repeated it 0/6 and changed approach in 5
+of 6. Neither change alone broke the fixation. It costs speed - ~35 tok/s
+against ~40, and longer replies once reasoning is counted - which is the trade.
 """
 
 from ..machine import Machine, Options, Unsupported
@@ -66,19 +68,27 @@ VARIANTS = {
     "quality": "Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality",
     "bare": "Youssofal/Qwen3.8-27B-MTPLX-Bare-Speed",
 }
-VARIANT = "speed"
+VARIANT = "speed"  # the default where a machine doesn't name one - see MACHINES
 FP16_SUFFIX = "-FP16"
 
 # ------------------------------------------------------------
 # Per machine.
 #
-# Peak unified memory is 23.6GB measured, near enough flat across variants at
-# this quant level, and the vendor floor is a 32GB Mac. The M2's 24GB can't
-# hold it plus a KV cache, so this model is off that machine entirely - which
-# is a change from the llama.cpp setup, where a 3-bit GGUF just about fitted.
+# The variant is per machine. The M4 Max runs the 8-bit quality build (see the
+# module docstring): measured by physical footprint at 81k context it held
+# ~48GB, and the speed build ~59-71GB at 89-141k with two sessions resident, of
+# 128GB. The cache costs the same for both builds - 64KB a token, since only 16
+# of the 64 layers are full attention - so 8-bit is +10GB of weights, nothing
+# more. Elsewhere it stays on the 4-bit speed build: 30GB of weights plus cache
+# would be tight on the M1 Max's 64GB and impossible on a 32GB Mac.
+#
+# The vendor floor is a 32GB Mac. The M2's 24GB can't hold even the speed
+# build plus a KV cache, so this model is off that machine entirely - a change
+# from the llama.cpp setup, where a 3-bit GGUF just about fitted. (The old
+# 23.6GB peak figure was RSS, which misses Metal allocations; treat it as low.)
 # ------------------------------------------------------------
 MACHINES = {
-    "m4": dict(ctx=262144, max_tokens=32768, fp16=False),
+    "m4": dict(ctx=262144, max_tokens=32768, fp16=False, variant="quality"),
     "m1": dict(ctx=65536, max_tokens=16384, fp16=True),
     "m2": None,  # 24GB, and peak is 23.6GB before any KV cache
     "unknown": dict(ctx=32768, max_tokens=8192, fp16=False),
@@ -117,8 +127,21 @@ SAMPLING_INSTRUCT = dict(
 # preserve-thinking stays on `auto`, which MTPLX resolves to preserved for
 # Qwen 3.8 - that model's trained contract, unlike Qwen 3.6's scoped one.
 # ------------------------------------------------------------
-THINKING_DEFAULT = False
-REASONING_EFFORT_ON = "medium"  # MTPLX's coding default for this model
+# Reasoning is now ON by default, at low effort, and that reverses the rest of
+# this note for this model. Off, it fixates: in trace-20261124-085339 it re-ran
+# one helm check 40 times. On at low effort with the 8-bit build, replays of the
+# same request changed approach instead (see the module docstring). Low, not
+# MTPLX's medium: the replies ran 240-2,500 tokens, inside the 6144 cap below.
+# --no-thinking still gives the old behaviour.
+#
+# On demand, since 0.4.2: the server still runs reasoning on, but the engine
+# turns it off per request unless the agent has just repeated a tool call. The
+# replays behind that are in inference/reasoning.py - reasoning is what breaks
+# a loop, and on any other turn it cost four times the output tokens for
+# choices no better. --thinking forces it on for every turn, --no-thinking off.
+THINKING_DEFAULT = True
+REASONING_ON_DEMAND = True
+REASONING_EFFORT_ON = "low"
 PRESERVE_THINKING = "auto"
 REASONING_PARSER = "qwen3"
 
@@ -202,16 +225,24 @@ def spec(machine: Machine, opts: Options) -> MtplxServerSpec:
     thinking = THINKING_DEFAULT if opts.thinking is None else opts.thinking
     if effort and opts.thinking is not False:
         thinking = True
+    # Only when nothing was asked for: an explicit --thinking or effort means
+    # every turn.
+    on_demand = (REASONING_ON_DEMAND and thinking
+                 and opts.thinking is None and not effort)
     use_mtp = SPEC_DEFAULT if opts.spec_decode is None else opts.spec_decode
 
     sampling = SAMPLING_THINKING if thinking else SAMPLING_INSTRUCT
-    repo = VARIANTS[VARIANT] + (FP16_SUFFIX if cfg["fp16"] else "")
+    variant = cfg.get("variant", VARIANT)
+    repo = VARIANTS[variant] + (FP16_SUFFIX if cfg["fp16"] else "")
 
     notes = [
-        ("Variant", f"{VARIANT} ({repo.rsplit('/', 1)[1]})"),
+        ("Variant", f"{variant} ({repo.rsplit('/', 1)[1]})"),
         ("Precision", "fp16 floats (M1/M2 build)" if cfg["fp16"] else "bf16 floats"),
         ("Reasoning",
-         f"on, effort={effort or REASONING_EFFORT_ON}" if thinking else "off"),
+         f"on demand - effort={REASONING_EFFORT_ON} once a tool call repeats, "
+         "otherwise off" if on_demand
+         else f"on, effort={effort or REASONING_EFFORT_ON}" if thinking
+         else "off"),
         ("Max tokens", f"{MAX_TOKENS_THINKING:,} (capped for thinking runaways)"
          if thinking else f"{cfg['max_tokens']:,}"),
         (
@@ -236,6 +267,16 @@ def spec(machine: Machine, opts: Options) -> MtplxServerSpec:
         reasoning_effort=(effort or REASONING_EFFORT_ON) if thinking else "auto",
         reasoning_parser=REASONING_PARSER,
         preserve_thinking=PRESERVE_THINKING,
+        # A turn without reasoning samples like the instruct profile, as it
+        # would with the server's reasoning off.
+        reasoning_on_demand=dict(
+            enable_thinking=False,
+            temperature=SAMPLING_INSTRUCT["temp"],
+            top_p=SAMPLING_INSTRUCT["top_p"],
+            top_k=SAMPLING_INSTRUCT["top_k"],
+            presence_penalty=SAMPLING_INSTRUCT["presence_penalty"],
+            frequency_penalty=SAMPLING_INSTRUCT["frequency_penalty"],
+        ) if on_demand else None,
         batching_preset=BATCHING_PRESET,
         notes=notes,
         **sampling,

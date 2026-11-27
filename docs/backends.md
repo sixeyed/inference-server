@@ -14,7 +14,7 @@ and all. Adding one is a new file there — see
 
 | Model | Engine | Type | Params | Active | Best for |
 |-------|--------|------|--------|--------|----------|
-| [qwen3.8](https://huggingface.co/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Speed) | MTPLX | Dense | 27B | 27B | **Default.** Best-in-class for its size; coding, agentic, vision |
+| [qwen3.8](https://huggingface.co/Youssofal/Qwen3.8-27B-MTPLX-Optimized-Quality) | MTPLX | Dense | 27B | 27B | **Default.** Best-in-class for its size; coding, agentic, vision. 8-bit with low reasoning on the M4 Max, 4-bit Speed elsewhere |
 | [muse-glimmer](https://huggingface.co/unsloth/Muse-Glimmer-30B-GGUF) | llama.cpp | Dense | 30B | 30B | Agentic tasks — trained end-to-end for tool use and failure recovery |
 | [kat-coder2.5](https://huggingface.co/Kwaipilot/KAT-Coder-V2.5-Dev) | llama.cpp | MoE | 35B | 3B | Autonomous SWE — 69.4% SWE-bench Verified |
 | [qwen3.6-moe](https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF) | llama.cpp | MoE | 35B | 3B | Fast coding — beats 122B-A10B on SWE-bench at ~3× decode speed |
@@ -212,8 +212,9 @@ paid for in output quality.
 > **And note the quant.** The llama.cpp setup ran UD-Q8_K_XL on the M4 Max, which
 > is near-lossless. MTPLX Optimized Speed is a dynamic 4-bit build: KL 0.0220 to
 > the bf16 original on the vendor's coding battery. That divergence is from the
-> *quant*, not the speculation. `VARIANT = "quality"` in `models/qwen3_8.py`
-> switches to the 8-bit build (30GB) if a comparison needs the old bar back.
+> *quant*, not the speculation. The M4 Max now runs the 8-bit Optimized Quality
+> build (30GB) by default — `variant` per machine in `models/qwen3_8.py`, and
+> see "Why qwen3.8 is the other exception" below for why.
 
 ```bash
 inference run muse-glimmer            # DFlash on
@@ -230,7 +231,7 @@ its own file.
 
 | Model | Control | Default here |
 |---|---|---|
-| `qwen3.8` | `--reasoning on/off` plus `--reasoning-effort` (xhigh/high/medium/low) — MTPLX server flags, not template kwargs | **off** |
+| `qwen3.8` | `--reasoning on/off` plus `--reasoning-effort` (xhigh/high/medium/low) — MTPLX server flags, not template kwargs | **on demand** — off, with low reasoning once a tool call repeats; see below |
 | `qwen3.6`, `qwen3.6-moe`, `qwen3.5`, `qwen3.5-small` | `--reasoning-budget N` | `0` (off) |
 | `kat-coder2.5` | `enable_thinking` / `preserve_thinking` via `--chat-template-kwargs` | **on**, preserved across turns |
 | `muse-glimmer` | `Reasoning strength: <level>` line in the **system prompt** — no server flag | tells you to set `high` |
@@ -249,6 +250,54 @@ stage was for, and its 69.4% SWE-bench number is a thinking-mode number. Turning
 thinking off throws away the reason to run it. If the deferral loop does show up
 under Cline, `--no-thinking` puts it back on the usual default (and switches to
 the instruct sampling profile, which matters — see below).
+
+**Why qwen3.8 is the other exception:** with thinking off it fixates. On
+24 November a VS Code session re-ran one `helm template` check 40 times, and
+replaying the request where that started settled what fixes it:
+
+| setup | 1 copy in context | 4 copies in context |
+|---|---|---|
+| 4-bit Speed, reasoning off (the old default) | 1/8 exact repeats, every reply the same check | **6/6 exact repeats** |
+| 4-bit Speed, low reasoning | 0/6, every reply the same check | — |
+| 8-bit Quality, reasoning off | 0/8, every reply the same check | — |
+| **8-bit Quality, low reasoning** | 0/6, 4 of 6 changed approach | **0/6, 5 of 6 changed approach** |
+
+Neither change alone broke the fixation, so the M4 Max runs 8-bit with
+reasoning available. Other machines keep the Speed build, where 8-bit would
+not fit comfortably.
+
+**But only on demand.** Reasoning on every turn cost more than it earned. Over
+one evening's VS Code sessions (189 turns) it was 135k of 184k output tokens —
+about an hour of decode — and it caused two failures of its own: a 6,000-token
+planning runaway that hit the cap with no answer, and VS Code's compaction
+requests, which it cut off mid-summary three times out of three. Replaying a
+sample of 32 ordinary turns with it off took 6.4k output tokens against 26k,
+and the tool choices were as plausible (half the same tool, the rest a
+reasonable alternative). With it off, the compactions finished in 3–4.8k tokens.
+
+So the server runs with reasoning on (low), and the engine sends
+`enable_thinking: false` with the instruct sampling on each request — MTPLX
+honours that per request — *except* when the conversation ends on the same tool
+call made twice or more in a row - same name and arguments, leaving aside
+the `description` label, or the same once numbers are masked when the results
+match too (a retry that writes to `e-bas6.cs`, then `e-bas7.cs`, and gets the
+same answer each time). Replaying the
+requests where sessions had looped, 6 tries at each of 4 points:
+
+| copies of the call already in context | 1 | 2 | 4 |
+|---|---|---|---|
+| reasoning off — repeated it | 18/24 | — | 24/24 |
+| reasoning low — repeated it | 8/24 | **1/24** | 0/24 |
+
+Two is the threshold: at one copy, a repeat is often a legitimate re-check and
+off still breaks it a quarter of the time; by two, low reasoning breaks it 23
+times in 24 — often by stopping to say it was stuck. A loop costs one wasted
+call before reasoning steps in. The `reasoning` event on the dashboard shows
+when it does. A client that sends its own `enable_thinking`, `reasoning_effort`
+or `chat_template_kwargs.enable_thinking` is left alone, and `--no-thinking`
+or `--thinking` on the command line turn on-demand off. For a loop the check
+misses, the Config page has a switch to force reasoning on or off - see
+[configuration](configuration.md#switching-reasoning-by-hand).
 
 **Sampling profiles follow thinking mode.** Qwen publishes two different sets and
 using the wrong one is the usual cause of repetition loops: thinking wants

@@ -27,6 +27,8 @@ import hashlib
 import json
 import threading
 
+from .prompts import stable_session_context
+
 
 def opening_key(request: dict, client_ip: str | None = None) -> str:
     """A stable key for the conversation this request belongs to.
@@ -34,9 +36,19 @@ def opening_key(request: dict, client_ip: str | None = None) -> str:
     The first message only: a system prompt plus the client's injected preamble
     is enough to separate sessions, and taking more would break the moment a
     client compacts its own history mid-run.
+
+    Read as the engine forwards it: VS Code rewrites its <session_context> into
+    messages[0] once a chat has checkpoints, and the engine sends the opening
+    form upstream regardless (prompts.stable_session_context). Keying on the
+    raw text would name a new session for the same conversation - and MTPLX
+    keys its cache on the name.
     """
     messages = (request or {}).get("messages") or []
     first = messages[0] if messages else {}
+    if isinstance(first, dict) and "content" in first:
+        content, dropped = stable_session_context(first.get("content"))
+        if dropped:
+            first = {**first, "content": content}
     payload = json.dumps([client_ip or "", first], sort_keys=True)
     return hashlib.sha1(payload.encode()).hexdigest()[:12]
 

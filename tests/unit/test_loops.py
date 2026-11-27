@@ -94,6 +94,100 @@ def test_a_different_result_is_a_different_fingerprint():
     assert loops.fingerprint(msgs, *a) != loops.fingerprint(msgs, *b)
 
 
+def _vscode_terminal(output, tid):
+    """A VS Code run_in_terminal result, shaped as it arrives - including the
+    fresh terminal id it mints for every single call."""
+    return ("Note: The tool simplified the command to `git show x:y` "
+            f"(terminal ID={tid}). This is the output of running that "
+            f"command instead:\n{output}")
+
+
+VSCODE_IDS = ["5e6bb40f-2746-4ebf-8d0b-659c42dbb295",
+              "827effdb-fc0b-4f84-8ed2-9d1a09551bb1",
+              "e0df0eba-b851-4229-9d94-59ea9f976e3d",
+              "56ea6717-052b-434f-b952-0a87db7b5ffa",
+              "0b7c2a51-9e11-4c3f-8d2e-7f6a1c9b0e42"]
+
+
+def test_vscodes_terminal_id_is_not_part_of_the_fingerprint():
+    """trace-20261110-063230: 73 byte-identical calls, 73 distinct results,
+    and 1 once the terminal id was taken out. The id alone hid the loop."""
+    msgs = _convo(*[_pair(result=_vscode_terminal("40\n---\n39", tid), cid=tid)
+                    for tid in VSCODE_IDS[:2]])
+    a, b = loops.spans(msgs)
+    assert loops.fingerprint(msgs, *a) == loops.fingerprint(msgs, *b)
+
+
+def test_a_vscode_terminal_loop_collapses():
+    msgs = _convo(*[_pair(result=_vscode_terminal("40\n---\n39", tid), cid=tid)
+                    for tid in VSCODE_IDS])
+    out, info = loops.collapse(msgs, threshold=5)
+    assert len(info) == 1 and info[0]["repeats"] == 5
+    assert "40\n---\n39" in out[-1]["content"]
+
+
+def test_a_vscode_terminal_poll_whose_output_moves_is_never_collapsed():
+    """Only the id is ignored - output that moves on is still progress."""
+    msgs = _convo(*[_pair(result=_vscode_terminal(f"{i}% complete", tid), cid=tid)
+                    for i, tid in enumerate(VSCODE_IDS)])
+    out, info = loops.collapse(msgs, threshold=5)
+    assert info == [] and out == msgs
+
+
+# The VS Code agent after its November update runs commands through
+# `powershell`, and every result ends with a shell counter that goes up by one
+# per call. trace-20261124-085339: 22 identical helm template calls, every
+# result unique only because of it.
+HELM_OUTPUT = ("101: resources:\n      102: limits:\n      103: cpu: 2\n"
+               "      104: memory: 8Gi\n--- container names ---\n"
+               "288: - name: startup-coordinator\n299: - name: REDIS_HOST")
+
+
+def _shell(output, n, code=0):
+    return f"{output}\n<shellId: {n} completed with exit code {code}>"
+
+
+def test_powershells_shell_id_is_not_part_of_the_fingerprint():
+    msgs = _convo(*[_pair(result=_shell(HELM_OUTPUT, n), cid=str(n))
+                    for n in (60, 61)])
+    a, b = loops.spans(msgs)
+    assert loops.fingerprint(msgs, *a) == loops.fingerprint(msgs, *b)
+
+
+def test_a_powershell_loop_collapses():
+    msgs = _convo(*[_pair(result=_shell(HELM_OUTPUT, n), cid=str(n))
+                    for n in range(60, 65)])
+    out, info = loops.collapse(msgs, threshold=5)
+    assert len(info) == 1 and info[0]["repeats"] == 5
+    assert "memory: 8Gi" in out[-1]["content"]
+
+
+def test_a_different_exit_code_is_still_a_different_result():
+    """Only the counter is noise. The exit code is what the command did."""
+    msgs = _convo(_pair(result=_shell("x", 1, code=0), cid="a"),
+                  _pair(result=_shell("x", 2, code=1), cid="b"))
+    a, b = loops.spans(msgs)
+    assert loops.fingerprint(msgs, *a) != loops.fingerprint(msgs, *b)
+
+
+@pytest.mark.parametrize("first, second", [
+    ("<command started in background with shellId: 12>",
+     "<command started in background with shellId: 13>"),
+    ("<command with id: 21 stopped>", "<command with id: 22 stopped>"),
+])
+def test_powershells_other_counters_are_not_part_of_the_fingerprint(first, second):
+    msgs = _convo(_pair(result=first, cid="a"), _pair(result=second, cid="b"))
+    a, b = loops.spans(msgs)
+    assert loops.fingerprint(msgs, *a) == loops.fingerprint(msgs, *b)
+
+
+def test_a_powershell_poll_whose_output_moves_is_never_collapsed():
+    msgs = _convo(*[_pair(result=_shell(f"{i}% complete", 60 + i), cid=str(i))
+                    for i in range(6)])
+    out, info = loops.collapse(msgs, threshold=5)
+    assert info == [] and out == msgs
+
+
 # --------------------------------------------------------------- collapsing
 def test_a_run_at_the_threshold_collapses():
     msgs = _convo(*[_pair(cid=str(i)) for i in range(3)])

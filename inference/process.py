@@ -10,10 +10,12 @@ measured through one applies to the other.
 
 from __future__ import annotations
 
+import ctypes
 import os
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from collections import deque
 from dataclasses import dataclass, field, replace
@@ -67,9 +69,54 @@ def find_server_pid(port: int) -> int | None:
         return None
 
 
+class _RusageInfoV2(ctypes.Structure):
+    """`struct rusage_info_v2` from <sys/resource.h>, up to phys_footprint.
+    The tail is padding so the kernel's write of the full struct stays in
+    bounds; only the fields named here are read."""
+    _fields_ = [("ri_uuid", ctypes.c_uint8 * 16)] + [
+        (name, ctypes.c_uint64) for name in (
+            "ri_user_time", "ri_system_time", "ri_pkg_idle_wkups",
+            "ri_interrupt_wkups", "ri_pageins", "ri_wired_size",
+            "ri_resident_size", "ri_phys_footprint")
+    ] + [("_rest", ctypes.c_uint64 * 32)]
+
+
+_RUSAGE_INFO_V2 = 2
+
+
+def phys_footprint_mb_of(pid: int) -> float | None:
+    """macOS physical footprint of `pid` in MB, or None off macOS or on error.
+
+    This is the number Activity Monitor's Memory column and `footprint` show,
+    and on Apple Silicon it is the only one that sees an MLX engine's memory.
+    MLX allocates weights, KV cache and its buffer cache through Metal, which
+    the kernel books as IOAccelerator memory - charged to the process's
+    footprint but not to its RSS. Measured on qwen3.8 under MTPLX: RSS 11.6GB,
+    footprint 72GB. llama.cpp mmaps its weights, so RSS happened to be close
+    for it, which is how this went unnoticed.
+    """
+    if sys.platform != "darwin":
+        return None
+    try:
+        libproc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+        info = _RusageInfoV2()
+        if libproc.proc_pid_rusage(int(pid), _RUSAGE_INFO_V2, ctypes.byref(info)) != 0:
+            return None
+        return info.ri_phys_footprint / 1024**2
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
 def rss_mb_of(pid: int) -> float | None:
-    """Resident size of `pid` in MB. On Apple Silicon that is weights plus KV
-    cache plus compute buffers - the number that decides whether a model fits."""
+    """Memory held by `pid` in MB - weights plus KV cache plus compute buffers,
+    the number that decides whether a model fits.
+
+    The name is historical: on macOS this is the physical footprint, not RSS,
+    because RSS misses Metal allocations (see `phys_footprint_mb_of`). `ps`
+    RSS remains the fallback elsewhere, e.g. a Linux container."""
+    footprint = phys_footprint_mb_of(pid)
+    if footprint is not None:
+        return footprint
     try:
         result = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)],
                                 capture_output=True, text=True, timeout=5)

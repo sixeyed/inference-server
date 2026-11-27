@@ -162,6 +162,66 @@ def test_the_shipped_vscode_set_is_what_the_traces_showed():
     }
 
 
+# The VS Code agent after its November update: 81 tools, ~99k characters of
+# definitions, none of them named as in vscode-core.txt. Its name for each.
+VSCODE_AGENT_OFFERED = [
+    "addComment", "add_artifact_or_reference", "archive_chat", "ask_user",
+    "clickElement", "configureNotebook", "configurePythonEnvironment", "create",
+    "createAndRunTask", "createJupyterNotebook", "create_session",
+    "deleteComments", "delete_session", "dragElement", "edit", "editNotebook",
+    "enable_computer_use", "extensions_manage", "extensions_reload",
+    "findDotNetPath", "getDotNetSettingsInfo", "getNotebookSummary",
+    "getPythonEnvironmentInfo", "getPythonExecutableCommand", "getTaskOutput",
+    "get_current_session", "get_session_context", "glob", "grep",
+    "handleDialog", "hoverElement", "installDotNetSdk", "installNotebookPackages",
+    "installPythonPackage", "invoke_canvas_action", "isolate_session",
+    "listComments", "listDotNetVersions", "listInstalledDotNetVersions",
+    "listNotebookPackages", "list_agents", "list_artifacts_and_references",
+    "list_canvas_capabilities", "list_powershell", "list_sessions",
+    "navigatePage", "openBrowserPage", "open_canvas", "powershell", "problems",
+    "readNotebookCellOutput", "readPage", "read_agent", "read_powershell",
+    "read_resource", "recommendedDotNetSdkVersion",
+    "remove_artifact_or_reference", "replyToComment", "resolveComments",
+    "runNotebookCell", "runPlaywrightCode", "runTask", "runTests",
+    "screenshotPage", "semantic_search", "send_message", "session_store_sql",
+    "set_workspace", "skill", "sql", "stop_powershell", "task", "testFailure",
+    "typeInPage", "uninstallSystemDotNetSdk", "uninstallVSCodeDotNetRuntime",
+    "usages", "view", "viewUnreviewedComments", "web_fetch", "write_agent",
+]
+
+
+def test_the_shipped_vscode_agent_set_maps_the_core_set_to_the_new_names():
+    """vscode-core.txt's working set, by the new agent's names, plus skills -
+    the session that prompted it ran a migration skill."""
+    agent = toolsets.load("vscode-agent.txt")
+    assert set(agent) == {
+        "powershell", "read_powershell", "stop_powershell", "list_powershell",
+        "view", "grep", "glob", "edit", "create", "problems", "web_fetch",
+        "sql", "skill", "read_resource",
+    }
+
+
+def test_every_name_in_the_vscode_agent_set_is_one_the_agent_offers():
+    """A name it does not offer would never match, and would read as drift."""
+    agent = toolsets.load("vscode-agent.txt")
+    assert set(agent) <= set(VSCODE_AGENT_OFFERED)
+
+
+def test_the_vscode_agent_set_filters_the_agents_real_tool_list():
+    kept, dropped, unknown = toolsets.apply(_tools(*VSCODE_AGENT_OFFERED),
+                                            toolsets.load("vscode-agent.txt"))
+    assert len(kept) == 14 and len(dropped) == 67 and unknown == []
+
+
+def test_the_vscode_agent_set_leaves_the_old_agent_alone():
+    """Both agents report as `vscode`. Pointed at the new set, the old agent
+    matches nothing, and a set that matches nothing passes everything through
+    - so it keeps working, unfiltered, rather than losing its tools."""
+    old = _tools("read_file", "grep_search", "run_in_terminal")
+    kept, dropped, _ = toolsets.apply(old, toolsets.load("vscode-agent.txt"))
+    assert kept is old and dropped == []
+
+
 # --------------------------------------------------------------- persistence
 def _settings(tmp_path):
     from inference.settings import Settings
@@ -284,6 +344,34 @@ def test_prepare_records_a_stale_name(tmp_path):
         repair=False, settings=s, client="vscode")
 
     assert "grep_search" in changed["filtered_tools"]["unknown"]
+
+
+def test_prepare_marks_a_chats_opening_request(tmp_path):
+    """No assistant turn yet. VS Code offers fewer tools here, so a name
+    missing from it is not a rename."""
+    from inference import server
+    s = _settings(tmp_path)
+    s.set_toolset("vscode", "vscode-core.txt")
+
+    _, _, changed = server.prepare_upstream(
+        _request("read_file", "run_notebook_cell"), _current(),
+        repair=False, settings=s, client="vscode")
+
+    assert changed["filtered_tools"]["opening"] is True
+
+
+def test_prepare_does_not_mark_a_request_mid_chat(tmp_path):
+    from inference import server
+    s = _settings(tmp_path)
+    s.set_toolset("vscode", "vscode-core.txt")
+    request = _request("read_file", "run_notebook_cell")
+    request["messages"] += [{"role": "assistant", "content": "ok"},
+                            {"role": "user", "content": "more"}]
+
+    _, _, changed = server.prepare_upstream(
+        request, _current(), repair=False, settings=s, client="vscode")
+
+    assert changed["filtered_tools"]["opening"] is False
 
 
 def test_prepare_does_not_record_a_filter_that_changed_nothing(tmp_path):

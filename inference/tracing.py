@@ -142,6 +142,8 @@ class TraceWriter:
                filtered_tools: dict | None = None,
                client: str | None = None,
                collapsed_loops: list | None = None,
+               session_context: dict | None = None,
+               reasoning: dict | None = None,
                routing: dict | None = None,
                preempted: bool = False,
                client_disconnected: bool = False,
@@ -190,6 +192,10 @@ class TraceWriter:
             record["filtered_tools"] = filtered_tools
         if collapsed_loops:
             record["collapsed_loops"] = collapsed_loops
+        if session_context:
+            record["session_context"] = session_context
+        if reasoning:
+            record["reasoning"] = reasoning
         if original is not None:
             record["request_original"] = original
         if routing:

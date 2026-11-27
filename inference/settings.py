@@ -63,6 +63,14 @@ PROTECTED = frozenset({
 })
 
 
+# The reasoning switch. `auto` leaves it to the model - qwen3.8's reasoning on
+# demand, see reasoning.py. `on` and `off` override that for every request:
+# the manual way out of a loop the automatic check does not recognise. Stop the
+# session, switch reasoning on, resume it, and once it is moving again switch
+# back to auto.
+REASONING_MODES = ("auto", "on", "off")
+
+
 def _threshold(value) -> int:
     """A usable trigger count, or 0 for off.
 
@@ -99,6 +107,7 @@ class Settings:
         # than folded into it: the two compose freely - any prompt with any
         # tool set - and clearing one must not take the other with it.
         self._toolsets: dict[str, str] = {}
+        self._reasoning = "auto"
         self.load()
 
     # --------------------------------------------------------
@@ -122,6 +131,8 @@ class Settings:
                 for client, file in (data.get("toolsets") or {}).items()
                 if file
             }
+            reasoning = data.get("reasoning")
+            self._reasoning = reasoning if reasoning in REASONING_MODES else "auto"
             self._loops = {}
             for client, count in (data.get("loops") or {}).items():
                 count = _threshold(count)
@@ -133,7 +144,8 @@ class Settings:
             payload = {"strip": sorted(self._strip),
                        "prompts": dict(self._prompts),
                        "toolsets": dict(self._toolsets),
-                       "loops": dict(self._loops)}
+                       "loops": dict(self._loops),
+                       "reasoning": self._reasoning}
         directory = os.path.dirname(os.path.abspath(self.path)) or "."
         os.makedirs(directory, exist_ok=True)
         handle = tempfile.NamedTemporaryFile(
@@ -247,6 +259,19 @@ class Settings:
     def loops(self) -> dict:
         with self._lock:
             return dict(self._loops)
+
+    @property
+    def reasoning(self) -> str:
+        with self._lock:
+            return self._reasoning
+
+    def set_reasoning(self, mode) -> str:
+        """auto, on or off. Anything else is auto - a bad value from a stale
+        dashboard should hand the decision back, not pin it."""
+        with self._lock:
+            self._reasoning = mode if mode in REASONING_MODES else "auto"
+        self.save()
+        return self.reasoning
 
     def describe(self) -> list[dict]:
         """The catalogue the dashboard renders."""

@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 
 # How much of the repeated result to quote. Long enough for a stack trace or an
 # HTTP error body, short enough that collapsing a loop over a large file read
@@ -51,6 +52,41 @@ NOTE = (
     "approach does not work - do not reconstruct or repeat the command that "
     "produced this result. Work out a different method."
 )
+
+
+# Per-call noise a client writes into a tool result. VS Code's run_in_terminal
+# opens every result with "(terminal ID=<uuid>)", and the uuid is fresh each
+# call - so in trace-20261110-063230 a run of 73 byte-identical calls produced
+# 73 distinct results, and 1 once the id was taken out. The loop ran unseen.
+#
+# VS Code's agent after its November update runs commands through `powershell`
+# instead, and tags each result with a shell counter that goes up by one per
+# call: "<shellId: 81 completed with exit code 0>", "<command started in
+# background with shellId: 12>", "<command with id: 21 stopped>". Same failure
+# in trace-20261124-085339: 22 identical helm template calls, none collapsed.
+#
+# Deliberately narrow: only those clients' ids, not every uuid or number. A
+# poll whose output moves on must still never match, and an elapsed time or a
+# new job id in the output is exactly that kind of movement. The exit code
+# stays in - that is what the command did.
+_NOISE = [
+    (re.compile(r"terminal ID=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"), "terminal ID=-"),
+    (re.compile(r"<shellId: \d+ completed with exit code"),
+     "<shellId: - completed with exit code"),
+    (re.compile(r"<command started in background with shellId: \d+>"),
+     "<command started in background with shellId: ->"),
+    (re.compile(r"<command with id: \d+ stopped>"), "<command with id: - stopped>"),
+]
+
+
+def _steady(content) -> str:
+    """A tool result with the per-call noise taken out, for comparing only."""
+    text = content if isinstance(content, str) else json.dumps(content,
+                                                               sort_keys=True)
+    for pattern, replacement in _NOISE:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def spans(messages: list) -> list[tuple[int, int]]:
@@ -85,12 +121,13 @@ def fingerprint(messages: list, start: int, end: int) -> str:
 
     Including the results is what keeps a real poll safe. `az build show`
     returning "queued" and then "running" is progress, and progress must never
-    look like a loop.
+    look like a loop. Results are compared without client noise (`_NOISE`),
+    which changes every call and would otherwise hide every loop.
     """
     calls = [((c.get("function") or {}).get("name"),
               (c.get("function") or {}).get("arguments"))
              for c in messages[start].get("tool_calls") or []]
-    results = [messages[k].get("content") for k in range(start + 1, end)]
+    results = [_steady(messages[k].get("content")) for k in range(start + 1, end)]
     said = (messages[start].get("content") or "").strip()
     return hashlib.md5(
         json.dumps([calls, results, said], sort_keys=True).encode()).hexdigest()

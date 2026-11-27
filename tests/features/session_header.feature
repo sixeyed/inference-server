@@ -13,6 +13,12 @@ Feature: Telling MTPLX which conversation a request belongs to
     When a client sends 2 turns of one conversation
     Then both turns reached the upstream with the same session id
 
+  Scenario: a turn that is slow to record still frees its session id
+    Given "qwen3.8" is loaded
+    And writing the trace is slow
+    When a client sends 2 turns of one conversation
+    Then both turns reached the upstream with the same session id
+
   Scenario: a new conversation gets a new session id
     Given "qwen3.8" is loaded
     When a client sends a long conversation and then starts a new one

@@ -147,3 +147,99 @@ def test_contract_blocks_are_flagged():
     assert "toolUseInstructions" in prompts.CONTRACT_BLOCKS
     assert "editFileInstructions" in prompts.CONTRACT_BLOCKS
     assert "preamble" not in prompts.CONTRACT_BLOCKS
+
+
+# --- VS Code's <session_context> -------------------------------------------
+
+OPENING_CONTEXT = textwrap.dedent("""\
+    <session_context>
+    Session folder: c:/Users/me/.copilot/session-state/c5a89ca8
+
+    Contents:
+    - files/: Persistent storage for session artifacts
+
+    files/ persists across checkpoints for artifacts that shouldn't be committed (e.g., architecture diagrams, task breakdowns, user preferences).
+    </session_context>""")
+
+# What VS Code sends once the conversation has been checkpointed - captured
+# from trace-20261124-111717 seq 135, trimmed.
+CHECKPOINTED_CONTEXT = textwrap.dedent("""\
+    <session_context>
+    Session folder: c:/Users/me/.copilot/session-state/c5a89ca8
+
+    Contents:
+    - checkpoints/: 2 prior checkpoints (index.md has full list)
+    - files/: 11 persistent files
+
+    Checkpoints (read those relevant to your current task):
+      002-session-c5a89ca8.md - Session c5a89ca8
+      001-session-c5a89ca8.md - Session c5a89ca8
+
+    Checkpoint titles indicate what was accomplished. Read relevant checkpoints for prior history, technical decisions, and file changes.
+
+    Files (in files/):
+      hashcheck.ps1
+      nswag_check.py
+      ... and 1 more (list directory to see all)
+
+    files/ persists across checkpoints for artifacts that shouldn't be committed (e.g., architecture diagrams, task breakdowns, user preferences).
+    </session_context>""")
+
+AFTER = "\n\n<git_commit_trailer>\nCo-authored-by: Copilot\n</git_commit_trailer>"
+
+
+def test_the_opening_session_context_passes_through_untouched():
+    system = VSCODE + "\n\n" + OPENING_CONTEXT + AFTER
+    assert prompts.stable_session_context(system) == (system, None)
+
+
+def test_a_checkpointed_session_context_goes_back_to_its_opening_form():
+    # The whole point: the system prompt is the front of the cached prefix, so
+    # the checkpointed request must render byte-identical to the opening one.
+    opening = VSCODE + "\n\n" + OPENING_CONTEXT + AFTER
+    later = VSCODE + "\n\n" + CHECKPOINTED_CONTEXT + AFTER
+    stable, dropped = prompts.stable_session_context(later)
+    assert stable == opening
+    assert dropped == {"checkpoints": 2, "files": 11}
+
+
+def test_the_session_folder_is_kept():
+    stable, _ = prompts.stable_session_context(CHECKPOINTED_CONTEXT)
+    assert "Session folder: c:/Users/me/.copilot/session-state/c5a89ca8" in stable
+
+
+def test_a_prompt_without_session_context_is_left_alone():
+    assert prompts.stable_session_context(VSCODE) == (VSCODE, None)
+
+
+def test_an_unrecognised_session_context_is_left_alone():
+    # A client release that reshapes the block must not be mangled into a
+    # guess - pass it through and lose the caching, not the content.
+    odd = "<session_context>\nSomething else entirely\n</session_context>"
+    assert prompts.stable_session_context(odd) == (odd, None)
+
+
+def test_non_text_content_is_left_alone():
+    parts = [{"type": "text", "text": CHECKPOINTED_CONTEXT}]
+    assert prompts.stable_session_context(parts) == (parts, None)
+
+
+def test_prepare_upstream_sends_the_opening_form_and_traces_the_original(tmp_path):
+    import json
+    import types
+    from inference import server
+    from inference.settings import Settings
+    later = VSCODE + "\n\n" + CHECKPOINTED_CONTEXT + AFTER
+    request = {"model": "qwen3.8", "messages": [
+        {"role": "system", "content": later},
+        {"role": "user", "content": "carry on"}]}
+
+    body, snapshot, changed = server.prepare_upstream(
+        request, types.SimpleNamespace(upstream_model_id="qwen3.8"),
+        repair=False, settings=Settings(str(tmp_path / "settings.json")),
+        client="vscode")
+
+    sent = json.loads(body)["messages"][0]["content"]
+    assert sent == VSCODE + "\n\n" + OPENING_CONTEXT + AFTER
+    assert changed["session_context"] == {"checkpoints": 2, "files": 11}
+    assert snapshot["messages"][0]["content"] == later

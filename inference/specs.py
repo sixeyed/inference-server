@@ -161,6 +161,10 @@ class MtplxServerSpec:
     reasoning_effort: str = "auto"  # auto | low | medium | high | xhigh
     reasoning_parser: str = "qwen3"
     preserve_thinking: str = "auto"  # auto | on | off | scoped
+    # Reasoning on demand (reasoning.py): with the server's reasoning on, what
+    # the engine adds to a request to turn it off for that turn - none of it
+    # goes on the command line. None leaves every request to the server.
+    reasoning_on_demand: dict | None = None
     tool_prompt_mode: str = "native"  # render tools from the model's own template
     batching_preset: str = "agent"
 

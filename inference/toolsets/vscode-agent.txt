@@ -1,0 +1,38 @@
+# VS Code agent (November 2026 update): vscode-core.txt by the new names.
+#
+# The update replaced the agent's whole tool surface - commands go through
+# powershell, files through view/edit/create - and offers 81 tools, ~99,300
+# characters of definitions (~24k tokens) on every request. None of the names
+# in vscode-core.txt exist any more, so that set matches nothing and the
+# engine passes all 81 through.
+#
+# This is the old working set mapped across, plus skills. ~15,900 characters,
+# so ~4k tokens instead of ~24k. The first session on the new agent called
+# powershell 84 times, skill and read_powershell twice, view and
+# stop_powershell once - one session, so revisit once there are more.
+
+# --- the working set ---
+powershell                # was run_in_terminal - 84 of 90 calls
+view                      # was read_file and list_dir: files and directories
+grep                      # was grep_search
+glob                      # was file_search
+edit                      # was replace_string_in_file / insert_edit_into_file
+create                    # was create_file
+
+# --- regular, low volume ---
+problems                  # was get_errors
+web_fetch                 # was fetch_webpage
+sql                       # was manage_todo_list - the todos live in its tables
+skill                     # loads a skill; the migration session used it
+
+# --- companions: needed when they are needed ---
+read_powershell           # was get_terminal_output - back to a background command
+stop_powershell           # stops a long-running or stuck command
+list_powershell           # finds the shells that are still running
+read_resource             # reads a skill's own files
+
+# Left out, by size and use. Subagents (task, read_agent, write_agent,
+# list_agents) - a second context window on a local model is slow and the old
+# set had none. ask_user (6.5k characters) and session_store_sql (7k) - the
+# old set dropped their equivalents. Notebooks, browser, .NET installers,
+# comments, canvases, sessions and workspace management - never called.

@@ -48,6 +48,21 @@ def collapse_after(live, count):
     live.engine.settings.set_loop_threshold(clients.identify({}, VSCODE), count)
 
 
+@given("writing the trace is slow")
+def slow_trace(live, monkeypatch):
+    # The trace and usage rows are written after the client has its answer.
+    # On a slow CI box that gap let the next turn arrive while the first still
+    # held the session name - it went upstream unnamed. Widen the gap so the
+    # race shows on any machine.
+    from inference import server
+    record = server.EngineHandler._record
+
+    def slow(self, *args, **kwargs):
+        time.sleep(0.5)
+        return record(self, *args, **kwargs)
+    monkeypatch.setattr(server.EngineHandler, "_record", slow)
+
+
 # ------------------------------------------------------------
 def _conversation(turns: int, opening="you are a test fixture") -> list:
     messages = [{"role": "system", "content": opening}]

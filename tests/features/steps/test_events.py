@@ -53,17 +53,33 @@ def rollback(context):
     context["offered"] = list(BASELINE)
 
 
-@when(parsers.parse("{client} sends a request offering its tools"))
-def send_tools(live, context, client):
+# Mid-chat, with an assistant turn behind it. That is the request drift is
+# judged on: VS Code offers fewer tools on a chat's opening request (it leaves
+# out task_complete), so an opening request is not evidence of a rename.
+MID_CHAT = [{"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "hello"},
+            {"role": "user", "content": "go on"}]
+
+
+def _send(live, context, client, messages):
     tools = [{"type": "function",
               "function": {"name": name, "description": f"does {name}",
                            "parameters": {"type": "object"}}}
              for name in context.setdefault("offered", list(BASELINE))]
     context["status"], context["body"] = live.request(
         "/v1/chat/completions",
-        {"model": "qwen3.8", "tools": tools,
-         "messages": [{"role": "user", "content": "hi"}]},
+        {"model": "qwen3.8", "tools": tools, "messages": messages},
         headers={"User-Agent": AGENTS[client]})
+
+
+@when(parsers.parse("{client} sends a request offering its tools"))
+def send_tools(live, context, client):
+    _send(live, context, client, MID_CHAT)
+
+
+@when(parsers.parse("{client} opens a new chat offering its tools"))
+def open_chat(live, context, client):
+    _send(live, context, client, [{"role": "user", "content": "hi"}])
 
 
 def _events(live, kind=None, wants=0):

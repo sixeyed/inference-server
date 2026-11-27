@@ -14,7 +14,7 @@ Feature: Stripping client parameters
   Scenario: a stripped parameter never reaches the model
     Given "temperature" is stripped
     When a client sends a chat request with temperature 0.1
-    Then the upstream received no temperature
+    Then the upstream did not receive the client's temperature
     And the trace records that "temperature" was stripped
     And the trace keeps the temperature the client sent
 
@@ -22,7 +22,7 @@ Feature: Stripping client parameters
     When a client sends a chat request with temperature 0.1
     And "temperature" is stripped
     And a client sends a chat request with temperature 0.1
-    Then the upstream received no temperature
+    Then the upstream did not receive the client's temperature
 
   Scenario: the setting survives a restart
     Given "temperature" is stripped

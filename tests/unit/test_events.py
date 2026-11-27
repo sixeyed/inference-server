@@ -122,18 +122,33 @@ def test_the_console_line_is_printed_once_per_change(capsys):
 # ------------------------------------------------------- drift, specifically
 #
 # `unknown` alone is the wrong signal. A set may name a tool this client has
-# simply never sent - `task_coplete` for a typo, or `task_complete` which only
-# some VS Code configurations offer - and that is not drift, it is an entry
-# that has never applied. Lighting the indicator for it means it is lit
+# simply never sent - `task_coplete` for a typo - and that is not drift, it is
+# an entry that has never applied. Lighting the indicator for it means it is lit
 # permanently, which is the same as not having one.
 #
 # Drift is narrower and actionable: a tool the client *did* offer and has
 # stopped offering. That is what a rename in a client release looks like, and
 # the model has silently lost the tool.
-def _tools_event(store, matched, unknown):
+def _tools_event(store, matched, unknown, opening=False):
     store.record_event("tools", "vscode", {"file": "vscode-core.txt",
                                            "matched": matched,
-                                           "unknown": unknown})
+                                           "unknown": unknown,
+                                           "opening": opening})
+
+
+def test_a_tool_missing_from_an_opening_request_is_not_drift(store):
+    """VS Code leaves task_complete out of a chat's first request and offers
+    it from the second on. Every new chat used to light the indicator."""
+    _tools_event(store, ["read_file", "task_complete"], [])
+    _tools_event(store, ["read_file"], ["task_complete"], opening=True)
+    assert store.drift() == {}
+
+
+def test_drift_mid_chat_still_shows_after_an_opening_request(store):
+    _tools_event(store, ["read_file", "create_file"], [])
+    _tools_event(store, ["read_file"], ["create_file"])
+    _tools_event(store, ["read_file"], ["create_file"], opening=True)
+    assert store.drift()["vscode"]["unknown"] == ["create_file"]
 
 
 def test_a_tool_that_stopped_being_offered_is_drift(store):

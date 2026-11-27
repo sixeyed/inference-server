@@ -115,6 +115,16 @@ class Dashboard:
                 cfg = payload["loops"] or {}
                 self.engine.settings.set_loop_threshold(
                     cfg.get("client") or "", cfg.get("count"))
+            elif "reasoning" in payload:
+                before = self.engine.settings.reasoning
+                after = self.engine.settings.set_reasoning(payload["reasoning"])
+                if after != before:
+                    self.engine.events.record(
+                        "reasoning", None,
+                        {"on": "reasoning switched on for every request",
+                         "off": "reasoning switched off for every request",
+                         "auto": "reasoning back to the model's own choice"}[after]
+                        + " (Config page)", {"override": after, "was": before})
             elif "toolset" in payload:
                 cfg = payload["toolset"] or {}
                 self.engine.settings.set_toolset(
@@ -132,11 +142,19 @@ class Dashboard:
                 "available_prompts": prompts.available(),
                 "toolsets": self.engine.settings.toolsets,
                 "loops": self.engine.settings.loops,
+                "reasoning": self.engine.settings.reasoning,
+                "reasoning_on_demand": self._on_demand(),
                 "drift": (self.engine.usage.drift()
                           if self.engine.usage is not None else {}),
                 "available_toolsets": toolsets.available(),
                 "clients": self._clients_offered(),
                 "contract_blocks": sorted(prompts.CONTRACT_BLOCKS)}
+
+    def _on_demand(self) -> bool:
+        """Whether the loaded model takes the reasoning switch at all."""
+        current = getattr(self.engine.supervisor, "current", None)
+        spec = getattr(current, "spec", None)
+        return bool(getattr(spec, "reasoning_on_demand", None))
 
     def _events(self, limit: int) -> list[dict]:
         """The engine's own events, merged with failed loads.

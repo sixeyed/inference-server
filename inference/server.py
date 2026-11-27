@@ -29,6 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import dashboard
 from . import clients as clients_mod
 from . import prompts as prompts_mod
+from . import reasoning as reasoning_mod
 from . import sessions as sessions_mod
 from . import events as events_mod
 from . import loops as loops_mod
@@ -106,11 +107,15 @@ def prepare_upstream(request: dict, current, repair: bool,
         answers to the full HuggingFace repo id, while the client sent an alias
       - whatever sampling parameters the settings say to strip, so the model's
         own tuned defaults apply instead of the client's
+      - VS Code's <session_context>, held at the form the chat opened with so
+        a checkpoint doesn't invalidate the cached prompt
       - named blocks of the system prompt, when a replacement is configured for
         this client
       - the tool array, when a tool set is configured for this client
       - a run of identical tool calls in the history, when this client has a
         loop-collapse threshold set
+      - reasoning, turned off per request unless the agent is repeating a
+        call, when the model asks for reasoning on demand
     """
     toolset = settings.toolset_for(client) if settings is not None else None
     loop_at = settings.loop_threshold_for(client) if settings is not None else 0
@@ -127,6 +132,18 @@ def prepare_upstream(request: dict, current, repair: bool,
         stripped = settings.apply(request)
         if stripped:
             changed["stripped_params"] = stripped
+
+        # Every client, ahead of any configured rewrite: VS Code is the only
+        # one sending a <session_context>, and its opening form is what any
+        # cached prefix was built from. See prompts.stable_session_context.
+        for message in request.get("messages") or []:
+            if isinstance(message, dict) and message.get("role") == "system":
+                content, dropped = prompts_mod.stable_session_context(
+                    message.get("content"))
+                if dropped:
+                    message["content"] = content
+                    changed["session_context"] = dropped
+                break
 
         file, replace = settings.prompt_for(client)
         if file and replace:
@@ -184,6 +201,12 @@ def prepare_upstream(request: dict, current, repair: bool,
                     # which is the only kind of `unknown` worth an alert.
                     "matched": [(t.get("function") or {}).get("name")
                                 for t in kept],
+                    # No assistant turn yet. VS Code offers fewer tools on a
+                    # chat's opening request - task_complete only arrives from
+                    # the second - so a name missing here is not a rename.
+                    "opening": not any(m.get("role") == "assistant"
+                                       for m in request.get("messages") or []
+                                       if isinstance(m, dict)),
                 }
 
         if loop_at:
@@ -197,6 +220,15 @@ def prepare_upstream(request: dict, current, repair: bool,
             if runs:
                 request["messages"] = collapsed
                 changed["collapsed_loops"] = runs
+
+    # Last of the rewrites, so it judges the history the model will see.
+    quiet = getattr(getattr(current, "spec", None), "reasoning_on_demand", None)
+    if quiet:
+        decided = reasoning_mod.decide(
+            request, quiet,
+            settings.reasoning if settings is not None else "auto")
+        if decided:
+            changed["reasoning"] = decided
 
     sent = request.get("model")
     wanted = current.upstream_model_id
@@ -475,6 +507,7 @@ class EngineHandler(BaseHTTPRequestHandler):
                 and not self._client_names_session()
                 and engine.sessions.claim(session)):
             pinned = session
+        self._pinned = pinned
         try:
             if is_anthropic and not current.engine.startswith("mtplx"):
                 return self._raw(404, _error(
@@ -486,9 +519,21 @@ class EngineHandler(BaseHTTPRequestHandler):
                           api="anthropic" if is_anthropic else "openai",
                           session=session, pinned=pinned)
         finally:
-            if pinned:
-                engine.sessions.release(pinned)
+            self._unpin()
             engine.supervisor.release()
+
+    def _unpin(self) -> None:
+        """Free this request's session name for the conversation's next turn.
+
+        Called the moment the upstream is done with the request - before the
+        client is answered, and before the trace and usage rows are written.
+        Released any later, a client quick with its next turn finds the name
+        still claimed and that turn goes upstream unnamed, which is a new MTPLX
+        session and a cold prefill. Idempotent: `finally` calls it again.
+        """
+        pinned, self._pinned = getattr(self, "_pinned", None), None
+        if pinned:
+            self.engine.sessions.release(pinned)
 
     def _forward(self, method, route, body, request_json, current, epoch,
                  alias, requested, trace: bool, api: str,
@@ -522,14 +567,16 @@ class EngineHandler(BaseHTTPRequestHandler):
                 ft = changed["filtered_tools"]
                 text = (f"filtering tools from {ft['file']}: "
                         f"{ft['kept']} kept, {len(ft['dropped'])} dropped")
-                if ft["unknown"]:
+                drifted = ft["unknown"] and not ft.get("opening")
+                if drifted:
                     # Drift: the set names tools this client no longer sends,
                     # so the model has silently lost them. A rename in a client
-                    # release looks exactly like this.
+                    # release looks exactly like this. Not judged on a chat's
+                    # opening request, which legitimately offers fewer tools.
                     text += ("; set names tools not offered: "
                              + ", ".join(ft["unknown"]))
                 engine.events.note("tools", client, text, ft,
-                                   warn=bool(ft["unknown"]))
+                                   warn=bool(drifted))
             if changed.get("collapsed_loops"):
                 # Not deduped by content like the others - every intervention
                 # is its own event, because each one is the engine changing a
@@ -540,6 +587,24 @@ class EngineHandler(BaseHTTPRequestHandler):
                         f"collapsed {run['repeats']} identical {run['tool']} "
                         f"calls ({run['messages_removed']} messages removed)",
                         run)
+            rs = changed.get("reasoning") or {}
+            # The Config page's switch logs itself when it is flipped.
+            if rs.get("reasoning") == "on" and not rs.get("override"):
+                # Every one recorded, like a collapsed loop: each is the
+                # engine stepping in on a conversation that is repeating.
+                rs = changed["reasoning"]
+                engine.events.record(
+                    "reasoning", client,
+                    f"reasoning on: {rs['tool']} called {rs['repeats']} times "
+                    "running with the same arguments", rs)
+            if changed.get("session_context"):
+                sc = changed["session_context"]
+                engine.events.note(
+                    "prompt", client,
+                    "holding <session_context> at its opening form: dropped "
+                    f"the list of {sc['checkpoints']} checkpoints and "
+                    f"{sc['files']} files so the cached prompt survives",
+                    sc)
             if changed.get("stripped_params"):
                 engine.events.note(
                     "strip", client,
@@ -562,6 +627,7 @@ class EngineHandler(BaseHTTPRequestHandler):
             response = urllib.request.urlopen(request, timeout=3600)
         except urllib.error.HTTPError as exc:
             payload = exc.read()
+            self._unpin()
             self._raw(exc.code, payload)
             if exc.code in (401, 403):
                 engine.warn_auth(exc.code, alias, current, self._client_auth())
@@ -601,6 +667,7 @@ class EngineHandler(BaseHTTPRequestHandler):
                                        requested, api, trace, streamed=streaming,
                                        client=client, session=session,
                                        pinned=pinned)
+        self._unpin()  # streamed: the upstream has finished
 
         if engine.supervisor.preempted_since(epoch):
             preempted = True
@@ -631,6 +698,7 @@ class EngineHandler(BaseHTTPRequestHandler):
         crash invisible - so the epoch decides. It changes only when a swap
         completed, which is exactly the deliberate case.
         """
+        self._unpin()
         engine = self.engine
         preempted = engine.supervisor.preempted_since(epoch)
         timing = {"total_ms": round((time.perf_counter() - started) * 1000, 1)}
@@ -685,6 +753,8 @@ class EngineHandler(BaseHTTPRequestHandler):
             rewrote_prompt=changed.get("rewrote_prompt"),
             filtered_tools=changed.get("filtered_tools"),
             collapsed_loops=changed.get("collapsed_loops"),
+            session_context=changed.get("session_context"),
+            reasoning=changed.get("reasoning"),
             client=client,
             routing=routing,
             preempted=preempted,
@@ -828,6 +898,7 @@ class EngineHandler(BaseHTTPRequestHandler):
                        started: float) -> tuple[bytes, dict, bool]:
         raw = response.read()
         total = (time.perf_counter() - started) * 1000
+        self._unpin()  # the upstream is done - free the name before answering
 
         self.send_response(response.status)
         for key, value in response.getheaders():

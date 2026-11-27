@@ -626,8 +626,10 @@ class Supervisor:
         """Resident size of whatever is serving.
 
         On Apple Silicon the weights sit in unified memory owned by the
-        process, so RSS is the real footprint - weights plus KV cache plus
-        compute buffers - and that is what decides whether a model fits.
+        process, so its physical footprint - weights plus KV cache plus
+        compute buffers - is what decides whether a model fits. Not RSS:
+        that misses Metal allocations, which is all of an MLX engine's
+        weights and cache (see `process.phys_footprint_mb_of`).
 
         Sampled from the pid that owns the socket, not from the process we
         spawned: `mtplx serve` re-execs, so those are different processes.
