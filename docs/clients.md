@@ -95,6 +95,7 @@ Add a `github.copilot.chat.customModels` array to your `settings.json`:
         "url": "http://127.0.0.1:8084/v1/chat/completions",
         "toolCalling": true,
         "vision": false,
+        "thinking": true,
         "maxInputTokens": 250000,
         "maxOutputTokens": 16000
       }
@@ -111,5 +112,33 @@ Add a `github.copilot.chat.customModels` array to your `settings.json`:
   everywhere and no client needs a per-model key.
 - `toolCalling: true` is required for agent mode.
 - `vision: true` works for `qwen3.8` and `muse-glimmer`; the rest are text-only.
+- `thinking: true` for every model that reasons: all the live ones. It does
+  not turn reasoning on. Without it VS Code sends a model's earlier reasoning
+  back only as `cot_summary`, the format Copilot uses with GitHub's own
+  models, and no chat template reads that field. With it VS Code also sends
+  `reasoning_content` ([microsoft/vscode#318809](https://github.com/microsoft/vscode/pull/318809)).
+  Without its reasoning in the history, every earlier turn reaches the model as
+  an empty `<think></think>`. Qwen4 learns from that to stop thinking
+  altogether: at high effort the chance it skips is 0.04 on the first turn and
+  0.92 after four empty ones.
+- `thinking: true` also makes VS Code drop `temperature`, which the engine
+  strips anyway, and adds no reasoning controls of its own. Whether a turn
+  reasons is still the engine's decision. Don't set `supportsReasoningEffort`:
+  VS Code would then choose the effort, and the engine leaves a request alone
+  when the client has chosen.
 - `maxInputTokens` should sit a bit under the server's `-c` context (262K here);
   250000 leaves headroom for VS Code's bookkeeping.
+
+On Chat Completions, VS Code replays reasoning only for the rounds since your
+latest message. To keep it across your messages too, which is how Qwen 3.8 and
+Qwen4 are trained to work, add `github.copilot.chat.modelCapabilityOverrides`.
+It has one entry per reasoning model:
+
+```json
+{
+  "qwen3.8": { "thinkingInHistory": true },
+  "qwen4-moe": { "thinkingInHistory": true }
+}
+```
+
+The Clients tab builds both blocks from the live models.

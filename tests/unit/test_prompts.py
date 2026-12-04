@@ -153,7 +153,7 @@ def test_contract_blocks_are_flagged():
 
 OPENING_CONTEXT = textwrap.dedent("""\
     <session_context>
-    Session folder: c:/Users/me/.copilot/session-state/c5a89ca8
+    Session folder: c:/Users/me/.copilot/session-state/1a2b3c4d
 
     Contents:
     - files/: Persistent storage for session artifacts
@@ -161,25 +161,25 @@ OPENING_CONTEXT = textwrap.dedent("""\
     files/ persists across checkpoints for artifacts that shouldn't be committed (e.g., architecture diagrams, task breakdowns, user preferences).
     </session_context>""")
 
-# What VS Code sends once the conversation has been checkpointed - captured
-# from trace-20261124-111717 seq 135, trimmed.
+# The shape VS Code sends once the conversation has been checkpointed.
+# Synthetic - never paste a real session's block here.
 CHECKPOINTED_CONTEXT = textwrap.dedent("""\
     <session_context>
-    Session folder: c:/Users/me/.copilot/session-state/c5a89ca8
+    Session folder: c:/Users/me/.copilot/session-state/1a2b3c4d
 
     Contents:
     - checkpoints/: 2 prior checkpoints (index.md has full list)
     - files/: 11 persistent files
 
     Checkpoints (read those relevant to your current task):
-      002-session-c5a89ca8.md - Session c5a89ca8
-      001-session-c5a89ca8.md - Session c5a89ca8
+      002-session-1a2b3c4d.md - Session 1a2b3c4d
+      001-session-1a2b3c4d.md - Session 1a2b3c4d
 
     Checkpoint titles indicate what was accomplished. Read relevant checkpoints for prior history, technical decisions, and file changes.
 
     Files (in files/):
-      hashcheck.ps1
-      nswag_check.py
+      notes.md
+      check.py
       ... and 1 more (list directory to see all)
 
     files/ persists across checkpoints for artifacts that shouldn't be committed (e.g., architecture diagrams, task breakdowns, user preferences).
@@ -205,7 +205,7 @@ def test_a_checkpointed_session_context_goes_back_to_its_opening_form():
 
 def test_the_session_folder_is_kept():
     stable, _ = prompts.stable_session_context(CHECKPOINTED_CONTEXT)
-    assert "Session folder: c:/Users/me/.copilot/session-state/c5a89ca8" in stable
+    assert "Session folder: c:/Users/me/.copilot/session-state/1a2b3c4d" in stable
 
 
 def test_a_prompt_without_session_context_is_left_alone():

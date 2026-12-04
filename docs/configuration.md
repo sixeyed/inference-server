@@ -159,7 +159,7 @@ Contents:
 - files/: 11 persistent files
 
 Checkpoints (read those relevant to your current task):
-  002-session-c5a89ca8.md - Session c5a89ca8
+  002-session-1a2b3c4d.md - Session 1a2b3c4d
   ...
 ```
 
@@ -247,9 +247,8 @@ shared, and MTPLX keeps it on disk across restarts.
 
 ## Breaking a stuck tool-call loop
 
-On 27 August a session asked about ARM builds got stuck. The model built a
-malformed Azure DevOps URL — `[char]38` (`&`) where the first query parameter
-needs `?` — and re-issued the byte-identical command **37 times**. By the last
+One agent session got stuck. The model built a malformed URL — `&` where the
+first query parameter needs `?` — and re-issued the byte-identical command **37 times**. By the last
 turn, 74 of the 102 messages were that same wrong command and that same 404.
 
 Sampling cannot fix this, and it is worth being precise about why:
@@ -352,7 +351,7 @@ stopped offering: the model has silently lost it, and the guard doesn't fire
 because every other name still matches. That is what a rename in a client
 release looks like from here — and VS Code really does rename tools, having
 moved the whole Pylance family from `mcp_pylance_mcp_s_*` to
-`mcp_provides_tool_*` between 20 and 26 August in the captures here.
+`mcp_provides_tool_*` in an August 2026 release.
 
 Drift is only judged mid-chat, on a request with an assistant turn in it. A
 chat's opening request legitimately offers fewer tools: VS Code leaves

@@ -1,7 +1,7 @@
 """Collapsing a repeated tool call out of the conversation.
 
-The case this exists for, from traces/trace-20260827-121604.jsonl: the model
-built a malformed Azure DevOps URL, got a 404, and re-issued the byte-identical
+The case this exists for, from a recorded session: the model
+built a malformed URL, got a 404, and re-issued the byte-identical
 command 37 times. Each turn's context differed only by another copy of the
 wrong command and the same error, so the wrong continuation stayed the most
 likely one. Copilot never stopped it; the engine is the only component that
@@ -102,15 +102,16 @@ def _vscode_terminal(output, tid):
             f"command instead:\n{output}")
 
 
-VSCODE_IDS = ["5e6bb40f-2746-4ebf-8d0b-659c42dbb295",
-              "827effdb-fc0b-4f84-8ed2-9d1a09551bb1",
-              "e0df0eba-b851-4229-9d94-59ea9f976e3d",
-              "56ea6717-052b-434f-b952-0a87db7b5ffa",
-              "0b7c2a51-9e11-4c3f-8d2e-7f6a1c9b0e42"]
+# Made up, in the shape VS Code uses - never copy ids out of a trace.
+VSCODE_IDS = ["1a2b3c4d-0001-4a00-8000-000000000001",
+              "1a2b3c4d-0002-4a00-8000-000000000002",
+              "1a2b3c4d-0003-4a00-8000-000000000003",
+              "1a2b3c4d-0004-4a00-8000-000000000004",
+              "1a2b3c4d-0005-4a00-8000-000000000005"]
 
 
 def test_vscodes_terminal_id_is_not_part_of_the_fingerprint():
-    """trace-20261110-063230: 73 byte-identical calls, 73 distinct results,
+    """One session: 73 byte-identical calls, 73 distinct results,
     and 1 once the terminal id was taken out. The id alone hid the loop."""
     msgs = _convo(*[_pair(result=_vscode_terminal("40\n---\n39", tid), cid=tid)
                     for tid in VSCODE_IDS[:2]])
@@ -136,11 +137,10 @@ def test_a_vscode_terminal_poll_whose_output_moves_is_never_collapsed():
 
 # The VS Code agent after its November update runs commands through
 # `powershell`, and every result ends with a shell counter that goes up by one
-# per call. trace-20261124-085339: 22 identical helm template calls, every
-# result unique only because of it.
-HELM_OUTPUT = ("101: resources:\n      102: limits:\n      103: cpu: 2\n"
-               "      104: memory: 8Gi\n--- container names ---\n"
-               "288: - name: startup-coordinator\n299: - name: REDIS_HOST")
+# per call. In one session: 22 identical calls, every result unique only
+# because of it. Synthetic output - never paste a real tool result here.
+SHELL_OUTPUT = ("12: name: web\n      13: image: example/web:1.0\n"
+                "--- ports ---\n20: - containerPort: 8080")
 
 
 def _shell(output, n, code=0):
@@ -148,18 +148,18 @@ def _shell(output, n, code=0):
 
 
 def test_powershells_shell_id_is_not_part_of_the_fingerprint():
-    msgs = _convo(*[_pair(result=_shell(HELM_OUTPUT, n), cid=str(n))
+    msgs = _convo(*[_pair(result=_shell(SHELL_OUTPUT, n), cid=str(n))
                     for n in (60, 61)])
     a, b = loops.spans(msgs)
     assert loops.fingerprint(msgs, *a) == loops.fingerprint(msgs, *b)
 
 
 def test_a_powershell_loop_collapses():
-    msgs = _convo(*[_pair(result=_shell(HELM_OUTPUT, n), cid=str(n))
+    msgs = _convo(*[_pair(result=_shell(SHELL_OUTPUT, n), cid=str(n))
                     for n in range(60, 65)])
     out, info = loops.collapse(msgs, threshold=5)
     assert len(info) == 1 and info[0]["repeats"] == 5
-    assert "memory: 8Gi" in out[-1]["content"]
+    assert "containerPort: 8080" in out[-1]["content"]
 
 
 def test_a_different_exit_code_is_still_a_different_result():
@@ -331,11 +331,12 @@ def test_a_conversation_with_no_tool_calls_is_untouched():
 
 
 # ---------------------------------------------------------------- regression
-REAL = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
-    os.path.abspath(__file__)))), "traces", "trace-20260827-121604.jsonl")
+# A private recording of that session, outside the repo. Unset, the test skips.
+REAL = os.environ.get("LOOP_REGRESSION_TRACE", "")
 
 
-@pytest.mark.skipif(not os.path.exists(REAL), reason="the private regression trace is not here")
+@pytest.mark.skipif(not REAL or not os.path.exists(REAL),
+                    reason="LOOP_REGRESSION_TRACE not set")
 def test_the_session_this_was_built_for():
     """102 messages, of which 74 are the same 404 thirty-seven times over."""
     record = None
@@ -352,16 +353,22 @@ def test_the_session_this_was_built_for():
     assert len(out) == 29
     assert info[0]["messages_removed"] == 73
 
-    # Three earlier, *non-identical* attempts at the same idea survive - they
-    # are not part of the run, and collapsing them would be collapsing work
-    # the model actually varied. That is fine: the replay that escaped 4/4 had
-    # them present too. What goes is the wall of 37 copies.
-    assert json.dumps(msgs).count("[char]38") == 40
-    assert json.dumps(out).count("[char]38") == 3
+    # The looped command is read from the trace, not written here - nothing
+    # from the session belongs in this file. Every copy of it goes; the other
+    # run_in_terminal calls survive, including earlier attempts at the same
+    # idea that the model varied - collapsing those would be collapsing work.
+    def calls(ms):
+        return [c["function"] for m in ms if m.get("role") == "assistant"
+                for c in m.get("tool_calls") or []]
+    looped = calls(msgs)[-1]["arguments"]
+    assert [c["arguments"] for c in calls(msgs)].count(looped) == 37
+    assert [c["arguments"] for c in calls(out)].count(looped) == 0
+    assert sum(c["name"] == "run_in_terminal" for c in calls(msgs)) == 49
+    assert sum(c["name"] == "run_in_terminal" for c in calls(out)) == 12
 
     # And the note itself carries the reason without the command.
     assert "404" in out[-1]["content"]
-    assert "[char]38" not in out[-1]["content"]
+    assert json.loads(looped)["command"] not in out[-1]["content"]
 
 
 # --------------------------------------------------------------- the setting

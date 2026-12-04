@@ -44,6 +44,11 @@ THINKING_BUDGET_ON = 1000
 
 VISION = False
 
+# Produces reasoning, whether or not it is on by default - so the Clients tab
+# tells VS Code `thinking: true`, and the client sends earlier reasoning back
+# as reasoning_content. See docs/clients.md.
+REASONS = True
+
 
 def spec(machine: Machine, opts: Options) -> LlamaServerSpec:
     cfg = MACHINES.get(machine.key)

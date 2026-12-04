@@ -92,6 +92,8 @@ fail at load.
 | `FORMER_ALIASES` | a tuple of names this model used to have, so a rename doesn't break old client configs and traces. |
 | `DEPRECATED` | why it was retired. The model drops out of `/v1/models` and routing, but `inference run` can still launch it. |
 | `TEST_ONLY` | routable by name, but never listed. For fixtures like `qwen3-tiny`. |
+| `REASONS` | `True` if the model produces reasoning, whatever its default. The Clients tab then tells VS Code `thinking: true`, so earlier reasoning comes back in the history - see [clients.md](clients.md). |
+| `MIN_LLAMA_BUILD` | the oldest llama.cpp build that can load the GGUF, when it needs something new - an architecture or a pre-tokenizer. Older, and the model lists as no fit and a launch says to upgrade. |
 
 ## 3. Per engine
 

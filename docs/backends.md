@@ -18,6 +18,7 @@ and all. Adding one is a new file there — see
 | [muse-glimmer](https://huggingface.co/unsloth/Muse-Glimmer-30B-GGUF) | llama.cpp | Dense | 30B | 30B | Agentic tasks — trained end-to-end for tool use and failure recovery |
 | [kat-coder2.5](https://huggingface.co/Kwaipilot/KAT-Coder-V2.5-Dev) | llama.cpp | MoE | 35B | 3B | Autonomous SWE — 69.4% SWE-bench Verified |
 | [qwen3.6-moe](https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF) | llama.cpp | MoE | 35B | 3B | Fast coding — beats 122B-A10B on SWE-bench at ~3× decode speed |
+| [qwen4-moe](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) | llama.cpp | MoE | 35B | 3B | Qwen4, hybrid linear/sparse attention, 1M context — ~56 tok/s on an M4 Max. Needs llama.cpp 1.1.1+ |
 
 `kat-coder2.5` was called `kat-coder` until a V3 became likely enough to want the
 version in the name. The old name still routes — model files can declare
@@ -251,9 +252,8 @@ thinking off throws away the reason to run it. If the deferral loop does show up
 under Cline, `--no-thinking` puts it back on the usual default (and switches to
 the instruct sampling profile, which matters — see below).
 
-**Why qwen3.8 is the other exception:** with thinking off it fixates. On
-24 November a VS Code session re-ran one `helm template` check 40 times, and
-replaying the request where that started settled what fixes it:
+**Why qwen3.8 is the other exception:** with thinking off it fixates. A VS
+Code session re-ran one check 40 times, and replaying the request where that started settled what fixes it:
 
 | setup | 1 copy in context | 4 copies in context |
 |---|---|---|
@@ -280,7 +280,7 @@ So the server runs with reasoning on (low), and the engine sends
 honours that per request — *except* when the conversation ends on the same tool
 call made twice or more in a row - same name and arguments, leaving aside
 the `description` label, or the same once numbers are masked when the results
-match too (a retry that writes to `e-bas6.cs`, then `e-bas7.cs`, and gets the
+match too (a retry that writes to `tmp6.cs`, then `tmp7.cs`, and gets the
 same answer each time). Replaying the
 requests where sessions had looped, 6 tries at each of 4 points:
 

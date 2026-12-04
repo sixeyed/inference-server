@@ -21,6 +21,13 @@ and may expose:
                             it while keeping it out of the router.
     VISION          bool  - accepts images. llama.cpp models also carry it on
                             the spec; MTPLX models have only this.
+    MIN_LLAMA_BUILD int   - the oldest llama.cpp build that can load it. Older,
+                            and the model lists as no fit with the reason,
+                            and a launch refuses instead of failing to load.
+    REASONS         bool  - produces reasoning (thinking), whatever its default.
+                            The Clients tab tells VS Code so, which is what
+                            makes VS Code send earlier reasoning back as
+                            reasoning_content rather than only cot_summary.
     TEST_ONLY       bool  - a fixture for exercising the engine end to end.
                             Routes by name like any model, but is left out of
                             /v1/models so no client picker ever offers it.
@@ -93,6 +100,7 @@ class ModelInfo:
     ctx: int | None
     test_only: bool = False     # TEST_ONLY - routable, never listed
     vision: bool = False        # VISION, or the llama.cpp spec's flag
+    reasons: bool = False       # REASONS - produces reasoning
 
     @property
     def routable(self) -> bool:
@@ -121,6 +129,7 @@ def describe(machine, registry: dict[str, ModuleType] | None = None,
     Shared by `inference models` and the engine's GET /v1/models, so the picker in
     VS Code shows exactly what the command line shows.
     """
+    from .. import engines
     from ..machine import Options, Unsupported
 
     registry = registry if registry is not None else load_all()
@@ -133,6 +142,9 @@ def describe(machine, registry: dict[str, ModuleType] | None = None,
             spec = module.spec(machine, Options())
         except Unsupported as exc:
             supported, reason = False, str(exc)
+        too_old = engines.llama_too_old(module)
+        if supported and too_old:
+            supported, reason = False, too_old
 
         ids = [alias]
         ids += list(getattr(module, "FORMER_ALIASES", ()))
@@ -156,6 +168,7 @@ def describe(machine, registry: dict[str, ModuleType] | None = None,
             ctx=_ctx_of(spec) if spec is not None else None,
             test_only=bool(getattr(module, "TEST_ONLY", False)),
             vision=bool(getattr(module, "VISION", getattr(spec, "vision", False))),
+            reasons=bool(getattr(module, "REASONS", False)),
         ))
     return infos
 

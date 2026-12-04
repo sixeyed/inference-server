@@ -8,6 +8,7 @@ built, not after 30GB has been downloaded.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shutil
@@ -62,6 +63,37 @@ def llama_build(exe: str) -> int | None:
     text = result.stdout + result.stderr
     match = re.search(r"build\s+(\d+)", text) or re.search(r"version:\s*(\d+)", text)
     return int(match.group(1)) if match else None
+
+
+@functools.lru_cache(maxsize=1)
+def installed_llama_build() -> int | None:
+    """The build number of the llama-server on PATH, asked once per process.
+    None when there isn't one - the cluster engine runs none itself - or its
+    version can't be read."""
+    exe = shutil.which("llama-server")
+    return llama_build(exe) if exe else None
+
+
+def llama_too_old(module) -> str | None:
+    """Why this machine's llama.cpp can't run the model, or None.
+
+    A model file sets MIN_LLAMA_BUILD when its GGUF needs something an older
+    llama.cpp doesn't have - an architecture or a pre-tokenizer. Without the
+    check the server starts, fails to load the model and exits, after the
+    model was offered as available.
+
+    Only a build it can read and that is too old counts. No llama-server, or a
+    version it can't parse, isn't a reason to refuse.
+    """
+    minimum = getattr(module, "MIN_LLAMA_BUILD", None)
+    if not minimum or getattr(module, "ENGINE", "llama-server") != "llama-server":
+        return None
+    build = installed_llama_build()
+    if build is None or build >= minimum:
+        return None
+    return (f"{getattr(module, 'ALIAS', 'this model')} needs llama.cpp build "
+            f"{minimum} or later; the installed llama-server is build {build}. "
+            "Upgrade it: brew upgrade llama.cpp")
 
 
 def llama_supports(exe: str, token: str) -> bool:

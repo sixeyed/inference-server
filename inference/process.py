@@ -24,7 +24,7 @@ from datetime import datetime
 from . import weights
 from .config import DEFAULT_LISTEN_PORT, DEFAULT_PORT, NO_AUTH_KEY, SANDBOX_PROFILE
 from .console import blue, cyan, green, grey, quote, red, yellow
-from .engines import resolve_engine, resolve_spec_decode
+from .engines import llama_too_old, resolve_engine, resolve_spec_decode
 from .machine import Machine, Options, Unsupported
 from .specs import (
     LlamaServerSpec,
@@ -111,18 +111,22 @@ def rss_mb_of(pid: int) -> float | None:
     """Memory held by `pid` in MB - weights plus KV cache plus compute buffers,
     the number that decides whether a model fits.
 
-    The name is historical: on macOS this is the physical footprint, not RSS,
-    because RSS misses Metal allocations (see `phys_footprint_mb_of`). `ps`
-    RSS remains the fallback elsewhere, e.g. a Linux container."""
+    On macOS it is the larger of the physical footprint and RSS, because each
+    misses one engine's weights. MLX allocates through Metal, which counts
+    towards the footprint but not RSS (see `phys_footprint_mb_of`). llama.cpp
+    mmaps its GGUF, and resident file-backed pages count towards RSS but not
+    the footprint: qwen4-moe measured 7GB footprint against 45GB RSS, with
+    37.8GB of that mapped file. Elsewhere, e.g. a Linux container, it is RSS."""
     footprint = phys_footprint_mb_of(pid)
-    if footprint is not None:
-        return footprint
     try:
         result = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)],
                                 capture_output=True, text=True, timeout=5)
-        return int(result.stdout.strip()) / 1024
+        rss = int(result.stdout.strip()) / 1024
     except (subprocess.SubprocessError, ValueError):
-        return None
+        rss = None
+    if footprint is None or rss is None:
+        return footprint if rss is None else rss
+    return max(footprint, rss)
 
 
 def pid_alive(pid: int) -> bool:
@@ -177,6 +181,9 @@ def prepare(module, machine: Machine, opts: Options, warn=None):
 
     Returns (spec, warning). Raises Unsupported.
     """
+    too_old = llama_too_old(module)
+    if too_old:
+        raise Unsupported(too_old)
     if getattr(module, "ENGINE", "llama-server") == "llama-server":
         spec_decode, warning = resolve_spec_decode(opts.spec_decode)
     else:

@@ -25,7 +25,7 @@ at max. An M4 Max has no M5 TensorOps path (`mtplx hardware` reports
 
 Quality - the default is the 8-bit Optimized Quality build with low
 reasoning, not the 4-bit Speed build it started on. Replaying the request where
-a VS Code session began looping (a helm template run 40 times): Speed with reasoning off repeated the call 6/6 once four copies were in
+a VS Code session began looping (the same call run 40 times): Speed with reasoning off repeated the call 6/6 once four copies were in
 context; Quality with low reasoning repeated it 0/6 and changed approach in 5
 of 6. Neither change alone broke the fixation. It costs speed - ~35 tok/s
 against ~40, and longer replies once reasoning is counted - which is the trade.
@@ -41,6 +41,11 @@ SUMMARY = "Dense 27B multimodal on MTPLX - native MTP speculative decode"
 # Accepts images. MTPLX specs carry no vision flag, so it is declared here like
 # the llama.cpp models' VISION; the Clients tab tells VS Code from this.
 VISION = True
+
+# Produces reasoning, whether or not it is on by default - so the Clients tab
+# tells VS Code `thinking: true`, and the client sends earlier reasoning back
+# as reasoning_content. See docs/clients.md.
+REASONS = True
 
 # `inference run` reads this to skip the llama.cpp speculative-decoding capability gate,
 # which asks `llama-server --help` about flags that mean nothing here. MTP is
@@ -128,8 +133,8 @@ SAMPLING_INSTRUCT = dict(
 # Qwen 3.8 - that model's trained contract, unlike Qwen 3.6's scoped one.
 # ------------------------------------------------------------
 # Reasoning is now ON by default, at low effort, and that reverses the rest of
-# this note for this model. Off, it fixates: in trace-20261124-085339 it re-ran
-# one helm check 40 times. On at low effort with the 8-bit build, replays of the
+# this note for this model. Off, it fixates: in one session it re-ran
+# the same check 40 times. On at low effort with the 8-bit build, replays of the
 # same request changed approach instead (see the module docstring). Low, not
 # MTPLX's medium: the replies ran 240-2,500 tokens, inside the 6144 cap below.
 # --no-thinking still gives the old behaviour.

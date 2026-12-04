@@ -1,6 +1,6 @@
 """Collapsing a repeated tool call out of the conversation on the way past.
 
-The case this exists for: the model built a malformed Azure DevOps URL, got a
+The case this exists for: the model built a malformed URL, got a
 404, and re-issued the byte-identical command 37 times. By the last turn, 74 of
 the 102 messages were that same wrong command and that same error. Each turn's
 context differed from the last only by another copy of both, so the wrong
@@ -56,14 +56,14 @@ NOTE = (
 
 # Per-call noise a client writes into a tool result. VS Code's run_in_terminal
 # opens every result with "(terminal ID=<uuid>)", and the uuid is fresh each
-# call - so in trace-20261110-063230 a run of 73 byte-identical calls produced
+# call - so in one session a run of 73 byte-identical calls produced
 # 73 distinct results, and 1 once the id was taken out. The loop ran unseen.
 #
 # VS Code's agent after its November update runs commands through `powershell`
 # instead, and tags each result with a shell counter that goes up by one per
 # call: "<shellId: 81 completed with exit code 0>", "<command started in
 # background with shellId: 12>", "<command with id: 21 stopped>". Same failure
-# in trace-20261124-085339: 22 identical helm template calls, none collapsed.
+# in another session: 22 identical calls, none collapsed.
 #
 # Deliberately narrow: only those clients' ids, not every uuid or number. A
 # poll whose output moves on must still never match, and an elapsed time or a

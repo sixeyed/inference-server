@@ -73,18 +73,18 @@ def test_a_new_description_does_not_hide_a_repeat():
 
 
 def _counted(n, result):
-    cmd = (f"git show HEAD:BatchArchiveService.cs > e-bas{n}.cs; "
-           f"Compare-Object (cat e-bas{n}.cs) (cat f.cs) | measure")
+    cmd = (f"git show HEAD:Service.cs > tmp{n}.cs; "
+           f"Compare-Object (cat tmp{n}.cs) (cat new.cs) | measure")
     return _described(cmd, f"Recompare, attempt {n}", f"c{n}")[:1] + [
         {"role": "tool", "tool_call_id": f"c{n}",
          "content": f"{result}\n<shellId: {500 + n} completed with exit code 0>"}]
 
 
 def test_a_counter_does_not_hide_a_repeat():
-    # Seen live: 21 runs, e-bas6.cs, e-bas7.cs..., the same "18" each time.
+    # Seen live: 21 runs, a counter in the temp file name, the same "18" each time.
     assert reasoning.repeated_calls(_convo(
-        _counted(6, "E lines: 511 | F lines: 511 | 18"),
-        _counted(7, "E lines: 511 | F lines: 511 | 18"))) == {
+        _counted(6, "old: 511 | new: 511 | 18"),
+        _counted(7, "old: 511 | new: 511 | 18"))) == {
             "tool": "powershell", "repeats": 2}
 
 

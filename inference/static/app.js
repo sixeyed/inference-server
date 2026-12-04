@@ -729,6 +729,7 @@ async function loadSettings() {
 async function loadClients() {
   const data = await get("/api/clients");
   const endpoints = data.endpoints || [];
+  const overrides = data.vscode_overrides || {};
   const copyButton = (key) => `<button data-copy="${key}"
       class="rounded-md border border-slate-300 dark:border-slate-600
              bg-transparent px-2 py-1 text-xs">copy</button>`;
@@ -750,6 +751,18 @@ async function loadClients() {
       <pre class="mt-2 overflow-x-auto whitespace-pre rounded-lg border border-slate-200
                   dark:border-[#262c36] bg-slate-50 dark:bg-[#161b22] p-3 font-mono text-xs">${
         esc(JSON.stringify(e.vscode, null, 2))}</pre>
+      ${Object.keys(overrides).length ? `
+      <div class="mt-4 flex flex-wrap items-center gap-3">
+        <span class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">VS Code</span>
+        <code class="font-mono text-xs">github.copilot.chat.modelCapabilityOverrides</code>
+        ${copyButton(i + ":overrides")}
+      </div>
+      <p class="mt-2 max-w-3xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+        Keeps each model's reasoning in the history across your messages, not
+        only within the current one.</p>
+      <pre class="mt-2 overflow-x-auto whitespace-pre rounded-lg border border-slate-200
+                  dark:border-[#262c36] bg-slate-50 dark:bg-[#161b22] p-3 font-mono text-xs">${
+        esc(JSON.stringify(overrides, null, 2))}</pre>` : ""}
     </div>`).join("") ||
     `<p class="text-sm text-slate-500 dark:text-slate-400">No client addresses configured.</p>`;
 
@@ -757,7 +770,8 @@ async function loadClients() {
     button.addEventListener("click", () => {
       const [index, what] = button.dataset.copy.split(":");
       const endpoint = endpoints[Number(index)];
-      const text = what === "url" ? endpoint.base_url : JSON.stringify(endpoint.vscode, null, 2);
+      const text = what === "url" ? endpoint.base_url
+        : JSON.stringify(what === "overrides" ? overrides : endpoint.vscode, null, 2);
       // The clipboard API needs a secure context - https or localhost. Over
       // plain http by IP it is missing, so say so rather than do nothing.
       if (!navigator.clipboard) {

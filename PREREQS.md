@@ -19,7 +19,7 @@ The minimum, in order:
 
    ```bash
    brew install youssofal/mtplx/mtplx     # qwen3.8
-   brew install llama.cpp                 # kat-coder2.5, qwen3.6-moe, muse-glimmer
+   brew install llama.cpp                 # kat-coder2.5, qwen3.6-moe, qwen4-moe, muse-glimmer
    ```
 
 4. **Disk for the weights** — 15–40 GB per model, pulled on first use into your
@@ -103,6 +103,13 @@ Speculative decoding needs a build new enough to know `--spec-draft-n-max` and
 the `draft-mtp` / `draft-dflash` modes. All three are present on 0.3.0. The
 gate matters because MTP models also need a different set of weights, so
 support has to be settled *before* 30 GB is downloaded.
+
+A model can also need a minimum build, when its GGUF uses something older
+llama.cpp doesn't know. `qwen4-moe` needs 1.1.1 (build 12977): 1.1.0 knows the
+`qwen4exp` architecture but not the `qwen4` pre-tokenizer, and the server exits
+with `unknown pre-tokenizer type: 'qwen4'`. The model file sets
+`MIN_LLAMA_BUILD`, and on an older llama.cpp the model lists as no fit and a
+launch says to `brew upgrade llama.cpp`.
 
 ### MTPLX — `mtplx`
 
@@ -214,6 +221,7 @@ own weights URL and install notes. `routable` reflects what fits *this* machine.
 | `qwen3.8` | mtplx | 262144 | yes — the default |
 | `kat-coder2.5` | llama.cpp | 262144 | yes |
 | `qwen3.6-moe` | llama.cpp | 262144 | yes |
+| `qwen4-moe` | llama.cpp | 262144 | yes — needs llama.cpp 1.1.1+ |
 | `muse-glimmer` | llama.cpp | 131072 | yes |
 | `qwen3.5`, `qwen3.5-small`, `qwen3.6`, `qwen3-coder-next` | llama.cpp | — | no fit |
 | `gemma-4-31b`, `gemma-4-26b-a4b`, `ling-2.6-flash` | mlx-lm | — | no fit |

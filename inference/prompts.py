@@ -168,7 +168,7 @@ def rewrite(system: str, sections: dict[str, str],
 # the chat's session folder. Once the conversation has been checkpointed, it
 # rewrites that block mid-conversation to list the checkpoints and the files
 # the agent has saved - in the *system prompt*, which is the front of
-# everything MTPLX has cached. One rewrite (trace-20261124-111717 seq 135) put
+# everything MTPLX has cached. One rewrite put
 # a 64k-token turn back through prefill from token 2,048: 310 seconds before
 # the first token, for a conversation whose messages had not changed at all.
 #

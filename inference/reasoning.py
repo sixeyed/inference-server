@@ -90,7 +90,7 @@ def repeated_calls(messages: list) -> dict | None:
     A turn repeats the latest one if its calls are identical, or if its calls
     and its results are both the same once every number is masked. Seen live:
     the same file comparison run 21 times, each writing to a temp file one
-    number higher - e-bas6.cs, e-bas7.cs - described as "sixth attempt",
+    number higher - tmp6.cs, tmp7.cs - described as "sixth attempt",
     "seventh attempt", and returning the same "18" every time. The counter hid
     it from an exact match. Requiring the results to agree too is what keeps
     paging through a file - lines 1-100, then 101-200 - from counting: the

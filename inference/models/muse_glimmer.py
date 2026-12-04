@@ -104,6 +104,11 @@ DFLASH_N_MAX = 15
 # core to the model, so this is on.
 VISION = True
 
+# Produces reasoning, whether or not it is on by default - so the Clients tab
+# tells VS Code `thinking: true`, and the client sends earlier reasoning back
+# as reasoning_content. See docs/clients.md.
+REASONS = True
+
 
 def spec(machine: Machine, opts: Options) -> LlamaServerSpec:
     cfg = MACHINES.get(machine.key)

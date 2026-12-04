@@ -16,11 +16,11 @@ HTTP = {"label": "192.168.1.20 (HTTP)", "base_url": "http://192.168.1.20:8084/v1
 
 
 def _info(alias, *, supported=True, deprecated=None, test_only=False, ctx=262144,
-          vision=False):
+          vision=False, reasons=False):
     return ModelInfo(alias=alias, family="", summary="", engine="llama",
                      supported=supported, reason=None, deprecated=deprecated,
                      client_ids=(alias,), hf_repo=None, ctx=ctx,
-                     test_only=test_only, vision=vision)
+                     test_only=test_only, vision=vision, reasons=reasons)
 
 
 class FakeUsage:
@@ -79,13 +79,13 @@ def test_only_live_models_are_offered_to_clients():
              _info("too-big", supported=False)]
     payload = client_setup.payload(_engine(infos=infos))
     assert payload["models"] == [
-        {"id": "muse-glimmer", "ctx": 131072, "vision": True},
-        {"id": "qwen3.8", "ctx": 262144, "vision": True}]
+        {"id": "muse-glimmer", "ctx": 131072, "vision": True, "reasons": False},
+        {"id": "qwen3.8", "ctx": 262144, "vision": True, "reasons": False}]
 
 
 def test_the_vscode_block_is_ready_to_paste():
-    infos = [_info("qwen3.8", vision=True), _info("muse-glimmer", ctx=131072, vision=True),
-             _info("kat-coder2.5")]
+    infos = [_info("qwen3.8", vision=True, reasons=True),
+             _info("muse-glimmer", ctx=131072, vision=True), _info("kat-coder2.5")]
     endpoint = client_setup.payload(_engine(endpoints=[HTTP], infos=infos))["endpoints"][0]
     [provider] = endpoint["vscode"]
     assert provider["name"] == "192.168.1.20 (HTTP)"
@@ -97,10 +97,26 @@ def test_the_vscode_block_is_ready_to_paste():
     qwen = by_id["qwen3.8"]
     assert qwen == {"id": "qwen3.8", "name": "qwen3.8",
                     "url": "http://192.168.1.20:8084/v1/chat/completions",
-                    "toolCalling": True, "vision": True,
+                    "toolCalling": True, "vision": True, "thinking": True,
                     "maxInputTokens": 249000, "maxOutputTokens": 16000}
     assert by_id["muse-glimmer"]["maxInputTokens"] == 124000
     assert by_id["kat-coder2.5"]["vision"] is False
+    assert by_id["kat-coder2.5"]["thinking"] is False
+
+
+def test_reasoning_models_keep_their_reasoning_across_user_turns():
+    # Without thinkingInHistory, VS Code's Chat Completions path drops reasoning
+    # from every round before the latest user message.
+    infos = [_info("qwen3.8", reasons=True), _info("qwen4-moe", reasons=True),
+             _info("plain")]
+    payload = client_setup.payload(_engine(infos=infos))
+    assert payload["vscode_overrides"] == {
+        "qwen3.8": {"thinkingInHistory": True},
+        "qwen4-moe": {"thinkingInHistory": True}}
+
+
+def test_no_reasoning_models_means_no_overrides():
+    assert client_setup.payload(_engine(infos=[_info("plain")]))["vscode_overrides"] == {}
 
 
 def test_a_trailing_slash_on_the_base_url_does_not_double_up():
@@ -124,6 +140,13 @@ def test_vision_comes_from_the_model_files():
     assert infos["muse-glimmer"].vision is True
     assert infos["kat-coder2.5"].vision is False
     assert infos["qwen3-tiny"].vision is False
+
+
+def test_reasoning_comes_from_the_model_files():
+    infos = {i.alias: i for i in models.describe(M4)}
+    for alias in ("qwen3.8", "qwen4-moe", "qwen3.6-moe", "kat-coder2.5", "muse-glimmer"):
+        assert infos[alias].reasons is True, alias
+    assert infos["qwen3-tiny"].reasons is False
 
 
 def test_the_engine_reads_client_endpoints_from_config(monkeypatch, tmp_path):
