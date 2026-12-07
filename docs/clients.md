@@ -6,8 +6,8 @@ it. Port `8083` stays directly reachable for `inference run` and your own
 benchmarks.
 
 The dashboard's **Clients** tab lists the addresses clients can use, each with
-a ready-to-paste VS Code `github.copilot.chat.customModels` block for every live
-model. The addresses come from `client_endpoints` in `config.json` - a list of
+a ready-to-paste VS Code model list for every live model, and the
+`modelCapabilityOverrides` setting that goes with it. The addresses come from `client_endpoints` in `config.json` - a list of
 `label`, `base_url` and `note`; without it the tab offers this machine's own
 `http://<host>:8084/v1`.
 
@@ -79,7 +79,12 @@ Edit `~/.config/opencode/opencode.json`:
 
 ## VS Code (custom model endpoint)
 
-Add a `github.copilot.chat.customModels` array to your `settings.json`:
+Current VS Code keeps custom model providers in `chatLanguageModels.json`, a
+file in your user folder next to `settings.json` (`%APPDATA%\Code\User` on
+Windows, `~/Library/Application Support/Code/User` on a Mac). The file is a
+JSON array with one entry per provider. Add this entry, or add the models to
+one you already have. Older VS Code read the same array from the
+`github.copilot.chat.customModels` setting in `settings.json`.
 
 ```json
 [
@@ -109,7 +114,9 @@ Add a `github.copilot.chat.customModels` array to your `settings.json`:
   Code's custom-endpoint support doesn't use it.
 - `apiKey` must be `"none"` for `qwen3.8` — MTPLX checks it, and an empty
   string is rejected. The other engines ignore the field, so `"none"` is safe
-  everywhere and no client needs a per-model key.
+  everywhere and no client needs a per-model key. If you entered the key
+  through VS Code's UI, the file holds a reference such as
+  `"${input:chat.lm.secret.…}"` instead. Leave that as it is.
 - `toolCalling: true` is required for agent mode.
 - `vision: true` works for `qwen3.8` and `muse-glimmer`; the rest are text-only.
 - `thinking: true` for every model that reasons: all the live ones. It does
@@ -132,7 +139,9 @@ Add a `github.copilot.chat.customModels` array to your `settings.json`:
 On Chat Completions, VS Code replays reasoning only for the rounds since your
 latest message. To keep it across your messages too, which is how Qwen 3.8 and
 Qwen4 are trained to work, add `github.copilot.chat.modelCapabilityOverrides`.
-It has one entry per reasoning model:
+This is an ordinary setting, so it goes in `settings.json`, not in
+`chatLanguageModels.json`. It has one entry per reasoning model, keyed by the
+model `id`:
 
 ```json
 {

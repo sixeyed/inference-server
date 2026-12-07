@@ -111,12 +111,15 @@ Every setting has a default that works on a fresh clone; to change them see
 
 ## VS Code
 
-Add an OpenAI-compatible endpoint to your VS Code user `settings.json`, with
-an entry in `models` for each model you want in the picker. The dashboard's **Clients** tab generates this block for every
-model that fits your Mac, ready to paste.
+Add an OpenAI-compatible provider to `chatLanguageModels.json` in your VS Code
+user folder (next to `settings.json`), with an entry in `models` for each model
+you want in the picker. Older VS Code read the same array from
+`github.copilot.chat.customModels` in `settings.json`. The dashboard's
+**Clients** tab generates this list for every model that fits your Mac, ready
+to paste.
 
 ```json
-"github.copilot.chat.customModels": [
+[
   {
     "name": "inference-server",
     "vendor": "customendpoint",
@@ -129,6 +132,7 @@ model that fits your Mac, ready to paste.
         "url": "http://127.0.0.1:8084/v1/chat/completions",
         "toolCalling": true,
         "vision": true,
+        "thinking": true,
         "maxInputTokens": 250000,
         "maxOutputTokens": 16000
       }
@@ -141,6 +145,11 @@ model that fits your Mac, ready to paste.
   an empty key. The other servers ignore it.
 - `apiType` is always `chat-completions`.
 - `toolCalling: true` is required for agent mode.
+- `thinking: true` makes VS Code send the model's earlier reasoning back.
+  Without it, every earlier turn reaches the model with no reasoning. Add
+  `"github.copilot.chat.modelCapabilityOverrides": {"qwen3.8": {"thinkingInHistory": true}}`
+  to `settings.json` to keep the reasoning across your messages too; see
+  [docs/clients.md](docs/clients.md#vs-code-custom-model-endpoint).
 - `maxInputTokens` should sit a little under the model's context (262K for
   `qwen3.8`).
 

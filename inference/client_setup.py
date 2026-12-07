@@ -44,7 +44,8 @@ def max_input_tokens(ctx: int | None) -> int:
 
 
 def vscode_custom_models(endpoint: dict, models: list[dict], api_key: str) -> list[dict]:
-    """The `github.copilot.chat.customModels` value for one address."""
+    """The VS Code model list for one address: `chatLanguageModels.json`, or the
+    `github.copilot.chat.customModels` setting on older VS Code."""
     base = endpoint["base_url"].rstrip("/")
     return [{
         "name": endpoint["label"],

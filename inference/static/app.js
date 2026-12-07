@@ -745,21 +745,26 @@ async function loadClients() {
       ${e.note ? `<p class="mt-2 max-w-3xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">${esc(e.note)}</p>` : ""}
       <div class="mt-4 flex flex-wrap items-center gap-3">
         <span class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">VS Code</span>
-        <code class="font-mono text-xs">github.copilot.chat.customModels</code>
+        <code class="font-mono text-xs">chatLanguageModels.json</code>
         ${copyButton(i + ":vscode")}
       </div>
+      <p class="mt-2 max-w-3xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+        In your VS Code user folder, next to settings.json. Add the models to an
+        entry you already have, or add the whole entry. Older VS Code reads the
+        same list from github.copilot.chat.customModels in settings.json.</p>
       <pre class="mt-2 overflow-x-auto whitespace-pre rounded-lg border border-slate-200
                   dark:border-[#262c36] bg-slate-50 dark:bg-[#161b22] p-3 font-mono text-xs">${
         esc(JSON.stringify(e.vscode, null, 2))}</pre>
       ${Object.keys(overrides).length ? `
       <div class="mt-4 flex flex-wrap items-center gap-3">
         <span class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">VS Code</span>
-        <code class="font-mono text-xs">github.copilot.chat.modelCapabilityOverrides</code>
+        <code class="font-mono text-xs">settings.json: github.copilot.chat.modelCapabilityOverrides</code>
         ${copyButton(i + ":overrides")}
       </div>
       <p class="mt-2 max-w-3xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
         Keeps each model's reasoning in the history across your messages, not
-        only within the current one.</p>
+        only within the current one. This goes in settings.json, not in
+        chatLanguageModels.json.</p>
       <pre class="mt-2 overflow-x-auto whitespace-pre rounded-lg border border-slate-200
                   dark:border-[#262c36] bg-slate-50 dark:bg-[#161b22] p-3 font-mono text-xs">${
         esc(JSON.stringify(overrides, null, 2))}</pre>` : ""}
